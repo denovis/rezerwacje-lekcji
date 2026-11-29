@@ -8,11 +8,13 @@ import {
   addClient,
   adjustBalance,
   ClientError,
+  clientFormEntries,
   clientHistory,
   markNoShow,
   undoNoShow,
   updateClient,
   type ClientHistory,
+  type FormEntry,
 } from '../../../lib/clients';
 import type { ClientStatus } from '../../../lib/db-types';
 import { findMyFirm } from '../../../lib/firms';
@@ -66,6 +68,8 @@ export interface ClientPayload {
   phone: string;
   targetDate: string;
   notes: string;
+  instagram: string;
+  song: string;
   status: ClientStatus;
   /** Tylko dla zaufanej pary. */
   creditLimit: number | null;
@@ -80,6 +84,8 @@ export async function saveClientAction(input: ClientPayload): Promise<ClientResu
       phone: text(input.phone),
       targetDate: text(input.targetDate),
       notes: text(input.notes),
+      instagram: text(input.instagram),
+      song: text(input.song),
       status: input.status,
       creditLimit: typeof input.creditLimit === 'number' ? input.creditLimit : null,
     };
@@ -113,6 +119,21 @@ export async function clientHistoryAction(input: {
   if (!ctx) return { ok: false, error: new ClientError('not_allowed').message };
   try {
     return { ok: true, history: await clientHistory(server().db, ctx, { clientId: uuid(input.clientId) }) };
+  } catch (err) {
+    if (err instanceof ClientError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
+/** Zgłoszenia pary z formularzy do karty pary (odczyt, bez odświeżania stron). */
+export async function clientCardAction(input: {
+  slug: string;
+  clientId: string;
+}): Promise<{ ok: true; entries: FormEntry[] } | { ok: false; error: string }> {
+  const ctx = await firmContext(text(input?.slug));
+  if (!ctx) return { ok: false, error: new ClientError('not_allowed').message };
+  try {
+    return { ok: true, entries: await clientFormEntries(server().db, ctx, { clientId: uuid(input.clientId) }) };
   } catch (err) {
     if (err instanceof ClientError) return { ok: false, error: err.message };
     throw err;

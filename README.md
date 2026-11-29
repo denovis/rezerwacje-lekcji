@@ -58,6 +58,7 @@ db/migrations/   migracje SQL (źródło prawdy dla modelu danych)
 db/*.ts          migracje, hasło roli app_user, dane startowe
 db/tests/        testy reguł pilnowanych przez bazę
 src/app/         strony Next.js: logowanie, zapisy nowej pary (/zapisy/<adres szkoły>), wybór firmy,
+                 przyjmowanie zgłoszeń z arkusza szkoły (/api/import/zgloszenia),
                  panel z kalendarzem tygodniowym
 src/lib/         baza (withTenant), logowanie, maile, ustawienia, wolne terminy (slots),
                  rezerwacje i odwołania (bookings), dane kalendarza (week),

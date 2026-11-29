@@ -36,6 +36,12 @@ describe('Ustawienia aplikacji', () => {
     expect(readConfig(live).stripeSecretKey).toBe(live.STRIPE_SECRET_KEY);
   });
 
+  it('bez klucza importu zgłoszenia z arkusza są wyłączone, a klucz musi mieć co najmniej 24 znaki', () => {
+    expect(readConfig(valid).importToken).toBeUndefined();
+    expect(() => readConfig({ ...valid, IMPORT_TOKEN: 'za-krotki' })).toThrow('IMPORT_TOKEN musi mieć co najmniej 24 znaki');
+    expect(readConfig({ ...valid, IMPORT_TOKEN: 'k'.repeat(24) }).importToken).toBe('k'.repeat(24));
+  });
+
   it('aplikacja nie wystartuje bez klucza logowania albo z kluczem krótszym niż 32 znaki', () => {
     expect(() => readConfig({ ...valid, BETTER_AUTH_SECRET: undefined })).toThrow('BETTER_AUTH_SECRET');
     expect(() => readConfig({ ...valid, BETTER_AUTH_SECRET: 'za-krotki' })).toThrow('co najmniej 32 znaki');

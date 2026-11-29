@@ -74,6 +74,7 @@ describe('Oddzielenie danych firm', () => {
         'credit_entries',
         'memberships',
         'email_notifications',
+        'client_form_entries',
       ];
       const result: Record<string, number> = {};
       for (const t of tables) {

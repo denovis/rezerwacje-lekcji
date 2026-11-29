@@ -12,7 +12,7 @@ import { actorOf, type FirmContext } from './bookings';
 import { withTenant, type Database, type Tx } from './db';
 import type { BookingStatus, ClientStatus, CreditReason, Json } from './db-types';
 import { formatDate, formatDay, formatMoney, formatTime } from './format';
-import { isLocalDate } from './local-time';
+import { isLocalDate, localDateOf } from './local-time';
 
 const MESSAGES = {
   not_allowed: 'Klientów prowadzi tylko właściciel albo administrator szkoły.',
@@ -24,6 +24,8 @@ const MESSAGES = {
   invalid_phone: 'Numer telefonu może mieć najwyżej 40 znaków.',
   invalid_date: 'Podaj poprawną datę ślubu albo zostaw to pole puste.',
   notes_too_long: 'Notatka może mieć najwyżej 1000 znaków.',
+  invalid_instagram: 'Instagram: nazwa profilu (litery, cyfry, kropki i podkreślenia, najwyżej 30 znaków) albo link do profilu.',
+  song_too_long: 'Piosenka może mieć najwyżej 200 znaków.',
   client_not_found: 'Nie znaleziono klienta.',
   invalid_limit: 'Limit zejścia poniżej zera: od 0 do 20 lekcji.',
   adjustment_zero: 'Podaj liczbę lekcji różną od zera.',
@@ -79,6 +81,10 @@ export interface ClientSummary {
   /** Data ślubu (RRRR-MM-DD). */
   targetDate: string | null;
   notes: string | null;
+  /** Nazwa profilu na Instagramie (bez @). */
+  instagram: string | null;
+  /** Piosenka do pierwszego tańca. */
+  song: string | null;
   status: ClientStatus;
   creditLimit: number;
   /** Saldo lekcji: suma historii (credit_entries). */
@@ -146,6 +152,8 @@ export function loadClients(db: Database, ctx: FirmContext, now: Date = new Date
         'c.phone',
         eb.fn<string | null>('to_char', [eb.ref('c.targetDate'), eb.val('YYYY-MM-DD')]).as('targetDate'),
         'c.notes',
+        'c.instagram',
+        'c.song',
         'c.status',
         'c.creditLimit',
         'c.userId',
@@ -177,6 +185,8 @@ export function loadClients(db: Database, ctx: FirmContext, now: Date = new Date
             phone: r.phone,
             targetDate: r.targetDate,
             notes: r.notes,
+            instagram: r.instagram,
+            song: r.song,
             status: r.status,
             creditLimit: r.creditLimit,
             balance: r.balance ?? 0,
@@ -199,6 +209,10 @@ export interface ClientInput {
   /** Data ślubu (RRRR-MM-DD); pusta = brak. */
   targetDate?: string | null;
   notes?: string | null;
+  /** Instagram: nazwa profilu, @nazwa albo link do profilu; pusty = brak. */
+  instagram?: string | null;
+  /** Piosenka do pierwszego tańca; pusta = brak. */
+  song?: string | null;
   /** Domyślnie nowa para. */
   status?: ClientStatus;
   /** Tylko dla zaufanej pary; brak = domyślny limit firmy. */
@@ -211,7 +225,24 @@ export interface CleanClient {
   phone: string | null;
   targetDate: string | null;
   notes: string | null;
+  instagram: string | null;
+  song: string | null;
   status: ClientStatus;
+}
+
+const INSTAGRAM = /^[a-z0-9._]{1,30}$/i;
+
+/**
+ * Nazwa profilu na Instagramie z tego, co wpisano: „anna.piotr”, „@anna.piotr” albo link
+ * „https://www.instagram.com/anna.piotr/”. Null, gdy pusto; undefined, gdy to nie wygląda na profil.
+ */
+export function instagramHandle(input: string | null | undefined): string | null | undefined {
+  let value = (input ?? '').trim();
+  if (!value) return null;
+  const link = /^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([^/?#]+)/i.exec(value);
+  if (link) value = link[1]!;
+  value = value.replace(/^@/, '');
+  return INSTAGRAM.test(value) ? value : undefined;
 }
 
 /** Sprawdza i porządkuje dane pary (te same zasady przy dodaniu przez szkołę i przy samodzielnym zapisie). */
@@ -227,9 +258,13 @@ export function cleanClient(input: ClientInput): CleanClient {
   if (targetDate && !isLocalDate(targetDate)) throw new ClientError('invalid_date');
   const notes = (input.notes ?? '').trim() || null;
   if (notes && notes.length > 1000) throw new ClientError('notes_too_long');
+  const instagram = instagramHandle(input.instagram);
+  if (instagram === undefined) throw new ClientError('invalid_instagram');
+  const song = (input.song ?? '').trim() || null;
+  if (song && song.length > 200) throw new ClientError('song_too_long');
   const status = input.status ?? 'new';
   if (!['new', 'regular', 'trusted'].includes(status)) throw new ClientError('invalid_request');
-  return { displayName, email, phone, targetDate, notes, status };
+  return { displayName, email, phone, targetDate, notes, instagram, song, status };
 }
 
 /**
@@ -549,5 +584,53 @@ export function undoNoShow(db: Database, ctx: FirmContext, input: { bookingId: s
     const previous = marked?.previousStatus === 'completed' ? 'completed' : 'confirmed';
     await tx.updateTable('bookings').set({ status: previous }).where('id', '=', booking.id).execute();
     await audit(tx, ctx, 'booking.no_show_undone', 'bookings', booking.id, { status: previous });
+  });
+}
+
+// --- Karta pary: zgłoszenia z formularzy (etap 9) ----------------------------------------------------------
+
+export interface FormEntry {
+  id: string;
+  /** Nazwa formularza. */
+  source: string;
+  /** Kiedy wysłane, np. „4 października 2026, 09:30”. */
+  submittedLabel: string | null;
+  /** Pytania i odpowiedzi w kolejności z formularza. */
+  answers: { label: string; value: string }[];
+  /** Płatność z arkusza (stan i kwota jak w arkuszu); null, gdy nic o niej nie wiadomo. */
+  payment: { status: string | null; amount: string | null; paidLabel: string | null } | null;
+}
+
+/** Zgłoszenia pary z formularzy (z arkusza szkoły), od najnowszego; tylko dla szkoły. */
+export function clientFormEntries(db: Database, ctx: FirmContext, input: { clientId: string }): Promise<FormEntry[]> {
+  return withTenant(db, ctx, async (tx) => {
+    await requireStaff(tx, ctx);
+    const { timeZone } = await tx
+      .selectFrom('organizations')
+      .select('timezone as timeZone')
+      .where('id', '=', ctx.organizationId)
+      .executeTakeFirstOrThrow();
+    const rows = await tx
+      .selectFrom('clientFormEntries')
+      .select(['id', 'source', 'submittedAt', 'answers', 'paymentStatus', 'paymentAmount', 'paidAt', 'createdAt'])
+      .where('organizationId', '=', ctx.organizationId)
+      .where('clientId', '=', input.clientId)
+      .orderBy(sql`coalesce(submitted_at, created_at)`, 'desc')
+      .execute();
+    const when = (date: Date) => `${formatDate(date, timeZone)} ${localDateOf(date.getTime(), timeZone).slice(0, 4)}, ${formatTime(date, timeZone)}`;
+    return rows.map((r) => ({
+      id: r.id,
+      source: r.source,
+      submittedLabel: r.submittedAt ? when(r.submittedAt) : null,
+      answers: Array.isArray(r.answers)
+        ? (r.answers as { label?: unknown; value?: unknown }[])
+            .filter((a) => typeof a?.label === 'string' && typeof a?.value === 'string')
+            .map((a) => ({ label: a.label as string, value: a.value as string }))
+        : [],
+      payment:
+        r.paymentStatus || r.paymentAmount || r.paidAt
+          ? { status: r.paymentStatus, amount: r.paymentAmount, paidLabel: r.paidAt ? when(r.paidAt) : null }
+          : null,
+    }));
   });
 }

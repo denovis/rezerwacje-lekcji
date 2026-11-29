@@ -54,6 +54,22 @@ Strona „Klienci” (przycisk nad kalendarzem); nieobecność w okienku lekcji 
 - [ ] Wdrożenie na serwer (polecany Render, Frankfurt), gdy aplikacja ma działać dla par przez internet.
 - [ ] Zanim pary dostaną link do zapisów: na stronie zapisów informacja RODO (kto przetwarza dane i po co) i akceptacja regulaminu szkoły. Treść ustala właściciel (dopisane w etapie 4c; dziś strona zapisów zbiera dane bez takiej informacji).
 
+### Wersja na start: tylko panel właścicielki (ustalenia 29.11.2026)
+
+- [x] Na start aplikacji używa tylko właścicielka szkoły, żeby sprawdzić, czy jest wygodna. Nic nie wyłączamy: strony zapisów i logowania par po prostu nie udostępniamy parom (decyzja 29.11.2026).
+- [ ] Aplikacja na iPhonie właścicielki, najlepiej bez zewnętrznej bazy danych. Do ustalenia, jak (zgłoszone 24.11.2026; opcje opisane w rozmowie 29.11.2026).
+  - Jeśli serwer + ikonka: ikonka na ekran główny iPhone'a (manifest aplikacji), wygląd i przeciąganie palcem sprawdzone w Safari na iPhonie.
+  - Logowanie kodem z maila (6 cyfr) zamiast samego linku: na iPhonie link z maila otwiera się w Safari, a nie w aplikacji z ikonki, więc właścicielka nie byłaby w niej zalogowana (zauważone 29.11.2026).
+- [x] Pierwsze 2–4 miesiące za darmo, żeby sprawdzić, czy właścicielka będzie z aplikacji korzystać (decyzja 29.11.2026).
+- [ ] Propozycja darmowego wdrożenia na próbę (do potwierdzenia): aplikacja na darmowym serwerze Render, baza na darmowym planie Neon we Frankfurcie (darmowa baza Rendera wygasa po 30 dniach), maile przez darmowe Brevo, a darmowy cron (np. cron-job.org) co kilka minut budzi serwer, żeby nie zasypiał.
+  - Do zrobienia w kodzie: rzadsze zadania w tle na darmowej bazie (np. co 30 minut, ustawiane zmienną środowiskową), strona do budzenia serwera bez zapytań do bazy, połączenie z bazą przez SSL, założenie szkoły i konta właścicielki na czystej bazie, kopia zapasowa bazy raz w tygodniu.
+  - Po okresie próbnym: płatny serwer (orientacyjnie ok. 30 zł/mies., baza może zostać na darmowym planie) albo inny dostawca.
+- [ ] Dane par z arkusza właścicielki na Dysku Google (pary, kontakty, piosenki): przeniesienie do aplikacji, a na początku arkusz zostaje w użyciu i część danych uzupełniamy w nim, żeby właścicielka przyzwyczajała się do systemu (zgłoszone 24.11.2026). Zakres i sposób do ustalenia po obejrzeniu arkusza.
+  - Dziś (stan 29.11.2026): para wypełnia formularz Tally, skrypt Google „Zaproszenia Tally” zapisuje zgłoszenie w arkuszu „Zgłoszenia i płatności” (zakładka zbiorcza i zakładka formularza ze wszystkimi odpowiedziami), przekierowuje do płatności Stripe, a po płatności zmienia status i wysyła zaproszenie.
+  - Decyzja 29.11.2026 (na okres próbny): arkusz zostaje głównym miejscem danych par, a skrypt dodatkowo przesyła każde nowe zgłoszenie, płatność i zmianę w wierszu do aplikacji (w jedną stronę: arkusz → aplikacja). Aplikacja zapisuje parę po adresie e-mail, a wszystkie odpowiedzi z formularza pokazuje w karcie pary (etap 9). Lekcje, saldo i kalendarz są tylko w aplikacji.
+  - Po okresie próbnym: Tally i Stripe prosto do aplikacji, a arkusz najwyżej jako automatyczna kopia dla wygody.
+  - Skrypt może wysyłać dane dopiero do aplikacji na serwerze (aplikacja na komputerze nie jest widoczna z internetu). Prawdziwy arkusz i skrypt są na innym koncie Google niż arkusz testowy; zmianę w skrypcie przygotuję jako fragment kodu do wklejenia.
+
 ### Etap 4a. Ceny, pakiety i gotówka: gotowe (PR #6)
 
 Etap 4 podzielony 12.11.2026 na trzy PR-y; 4a nie wymaga konta Stripe.
@@ -127,6 +143,23 @@ Zgłoszone 13.11.2026.
 - [ ] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
 - [ ] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
 
+### Etap 8. Kalendarz pary bez dziur: zaplanowane
+
+Zgłoszone 24.11.2026.
+
+- [ ] W kalendarzu pary zajęte terminy innych par widać jako szare pola „zajęte” (bez nazwisk), żeby grafik nie wyglądał jak ser szwajcarski.
+
+### Etap 9. Karta pary: gotowe (PR #12)
+
+Zgłoszone 24.11.2026.
+
+- [x] Kliknięcie pary (Klienci, okienko lekcji) otwiera kartę z informacjami: lekcje na koncie, telefon, Instagram, data ślubu, piosenka i inne dane z arkusza właścicielki.
+- [x] Nowe pola pary według arkusza (np. Instagram, piosenka); dane trafiają do aplikacji z arkusza, a nie z nowych formularzy (decyzja 29.11.2026).
+- [x] Przyjmowanie zgłoszeń ze skryptu arkusza (`/api/import/zgloszenia`, klucz `IMPORT_TOKEN`): para po adresie e-mail, wszystkie odpowiedzi z formularza i stan płatności w karcie, bez dubli.
+- [x] Commit i PR.
+- Do zrobienia przy wdrożeniu: fragment kodu do skryptu „Zaproszenia Tally” na koncie szkoły, który przesyła zgłoszenia do aplikacji (do tego potrzebne nagłówki kolumn prawdziwego arkusza).
+- Do ustalenia: czy płatność z Tally i Stripe ma sama dopisywać lekcje (ile lekcji daje która kwota).
+
 ## Na później (po wersji 1)
 
 - Lista rezerwowa i otwieranie grafiku partiami.
@@ -139,6 +172,7 @@ Zgłoszone 13.11.2026.
 - Zapisy nowych par (zauważone w etapie 4c): wyłącznik zapisów w ustawieniach szkoły (dziś każda szkoła ma stronę zapisów); łączenie dwóch profili tej samej pary, np. dodanej przez szkołę bez adresu e-mail, która potem zapisała się sama.
 - Godziny pracy instruktorów w tle kalendarza szkoły (np. szare tło poza godzinami pracy) i zaznaczanie wolnego przeciągnięciem po siatce.
 - Stripe Connect i zakładanie firm przez stronę.
+- Aplikacja w App Store (zapytanie 29.11.2026): na start aplikacja internetowa z ikonką na ekranie głównym iPhone'a. Wersję z App Store można zrobić później z tej samej aplikacji (opakowanie, np. Capacitor), gdy będzie konkretny powód, np. sprzedaż innym szkołom albo powiadomienia. Wymaga konta Apple Developer (ok. 99 USD rocznie), budowania na Macu albo w usłudze w chmurze i przeglądu przez Apple.
 - Do sprawdzenia przed sprzedażą:
   - z księgową: paragony i kasa fiskalna, zwłaszcza przy gotówce;
   - RODO: umowa powierzenia przetwarzania danych z każdą firmą.

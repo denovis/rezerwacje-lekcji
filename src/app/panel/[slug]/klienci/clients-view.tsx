@@ -1,19 +1,28 @@
 'use client';
 // Strona Klienci: lista par z saldem i wyszukiwaniem, filtr „Na minusie” i okienko pary
-// z historią lekcji, wpłatą gotówką, ręczną korektą salda oraz danymi i statusem.
+// z kartą pary (lekcje, kontakt, ślub, piosenka, odpowiedzi z formularzy), historią lekcji, wpłatą gotówką,
+// ręczną korektą salda oraz danymi i statusem.
 // Wynik zmian pokazuje dymek na dole ekranu.
 import { useEffect, useState } from 'react';
-import type { ClientHistory, ClientSummary, ClientsOverview } from '../../../../lib/clients';
+import type { ClientHistory, ClientSummary, ClientsOverview, FormEntry } from '../../../../lib/clients';
 import type { ClientStatus } from '../../../../lib/db-types';
-import { CLIENT_STATUS_LABELS, formatMoney, formatMoneyInput, lessonsLabel, parseMoney } from '../../../../lib/format';
-import { adjustBalanceAction, cashPaymentAction, clientHistoryAction, saveClientAction, type CashPayload } from '../client-actions';
+import { CLIENT_STATUS_LABELS, formatDate, formatMoney, formatMoneyInput, lessonsLabel, parseMoney } from '../../../../lib/format';
+import {
+  adjustBalanceAction,
+  cashPaymentAction,
+  clientCardAction,
+  clientHistoryAction,
+  saveClientAction,
+  type CashPayload,
+} from '../client-actions';
 import { Modal, Toast, useAction, useToast } from '../ui';
 
 type Filter = 'all' | 'debt';
-type Tab = 'history' | 'cash' | 'adjust' | 'details';
+type Tab = 'card' | 'history' | 'cash' | 'adjust' | 'details';
 type Dialog = { type: 'new' } | { type: 'client'; clientId: string };
 
 const TABS: { tab: Tab; label: string }[] = [
+  { tab: 'card', label: 'Karta' },
   { tab: 'history', label: 'Historia' },
   { tab: 'cash', label: 'Wpłata' },
   { tab: 'adjust', label: 'Korekta' },
@@ -236,7 +245,7 @@ function ClientDialog({
   onDone: (message: string) => void;
 }) {
   const { pending, error, run } = useAction();
-  const [tab, setTab] = useState<Tab>('history');
+  const [tab, setTab] = useState<Tab>('card');
 
   return (
     <Modal onClose={onClose} pending={pending} error={error}>
@@ -254,7 +263,9 @@ function ClientDialog({
           </button>
         ))}
       </div>
-      {tab === 'history' ? (
+      {tab === 'card' ? (
+        <ClientCard slug={slug} client={client} onEdit={() => setTab('details')} />
+      ) : tab === 'history' ? (
         <HistoryList slug={slug} clientId={client.id} />
       ) : tab === 'cash' ? (
         <CashForm
@@ -292,6 +303,118 @@ function ClientDialog({
         />
       )}
     </Modal>
+  );
+}
+
+/** Data ślubu (RRRR-MM-DD) po polsku, np. „19 czerwca 2027”. */
+const weddingLabel = (date: string) => `${formatDate(new Date(`${date}T12:00:00Z`), 'UTC')} ${date.slice(0, 4)}`;
+
+/**
+ * Karta pary: wszystko o parze w jednym miejscu. Lekcje na koncie i najbliższa lekcja, kontakt (telefon z SMS-em,
+ * e-mail, Instagram), ślub i piosenka, notatki oraz zgłoszenia z formularzy (z arkusza szkoły) ze wszystkimi odpowiedziami.
+ */
+function ClientCard({ slug, client, onEdit }: { slug: string; client: ClientSummary; onEdit: () => void }) {
+  const [entries, setEntries] = useState<FormEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    clientCardAction({ slug, clientId: client.id }).then((result) => {
+      if (!active) return;
+      if (result.ok) setEntries(result.entries);
+      else setError(result.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, [slug, client.id]);
+
+  const tel = client.phone ? client.phone.replace(/[^+\d]/g, '') : '';
+  const missing = <span className="muted">—</span>;
+  return (
+    <div className="client-card">
+      <dl className="card-facts">
+        <dt>Na koncie</dt>
+        <dd>
+          <strong className={client.balance < 0 ? 'negative' : ''}>{lessonsLabel(client.balance)}</strong>
+          {client.nextLesson ? <span className="muted"> · najbliższa lekcja: {client.nextLesson}</span> : null}
+        </dd>
+        <dt>Telefon</dt>
+        <dd>
+          {client.phone ? (
+            <>
+              <a href={`tel:${tel}`}>{client.phone}</a> · <a href={`sms:${tel}`}>SMS</a>
+            </>
+          ) : (
+            missing
+          )}
+        </dd>
+        <dt>E-mail</dt>
+        <dd>{client.email ? <a href={`mailto:${client.email}`}>{client.email}</a> : missing}</dd>
+        <dt>Instagram</dt>
+        <dd>
+          {client.instagram ? (
+            <a href={`https://www.instagram.com/${client.instagram}/`} target="_blank" rel="noreferrer">
+              @{client.instagram}
+            </a>
+          ) : (
+            missing
+          )}
+        </dd>
+        <dt>Data ślubu</dt>
+        <dd>{client.targetDate ? weddingLabel(client.targetDate) : missing}</dd>
+        <dt>Piosenka</dt>
+        <dd>{client.song ?? missing}</dd>
+        {client.notes ? (
+          <>
+            <dt>Notatki</dt>
+            <dd className="card-notes">{client.notes}</dd>
+          </>
+        ) : null}
+      </dl>
+      <p className="small">
+        <button type="button" className="link-button accent" onClick={onEdit}>
+          Zmień dane pary ›
+        </button>
+      </p>
+
+      <h3>Zgłoszenia z formularzy</h3>
+      {error ? (
+        <p className="alert">{error}</p>
+      ) : entries === null ? (
+        <p className="muted small">Wczytuję…</p>
+      ) : entries.length === 0 ? (
+        <p className="muted small">Brak zgłoszeń z formularzy. Pojawią się tu, gdy skrypt arkusza szkoły prześle je do aplikacji.</p>
+      ) : (
+        <div className="form-entries">
+          {entries.map((entry, index) => (
+            <details key={entry.id} className="form-entry" open={index === 0}>
+              <summary>
+                <strong>{entry.source}</strong>
+                <span className="muted small">
+                  {[entry.submittedLabel, entry.payment ? [entry.payment.status, entry.payment.amount].filter(Boolean).join(', ') : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </summary>
+              {entry.answers.length > 0 ? (
+                <dl className="form-answers">
+                  {entry.answers.map((answer, i) => (
+                    <div key={i} className="form-answer">
+                      <dt>{answer.label}</dt>
+                      <dd>{answer.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="muted small">Zgłoszenie bez odpowiedzi.</p>
+              )}
+              {entry.payment?.paidLabel ? <p className="muted small">Zapłacono: {entry.payment.paidLabel}</p> : null}
+            </details>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -409,6 +532,8 @@ interface ClientFields {
   displayName: string;
   email: string;
   phone: string;
+  instagram: string;
+  song: string;
   targetDate: string;
   notes: string;
   status: ClientStatus;
@@ -429,6 +554,8 @@ function ClientForm({
   const [displayName, setDisplayName] = useState(client?.displayName ?? '');
   const [email, setEmail] = useState(client?.email ?? '');
   const [phone, setPhone] = useState(client?.phone ?? '');
+  const [instagram, setInstagram] = useState(client?.instagram ?? '');
+  const [song, setSong] = useState(client?.song ?? '');
   const [targetDate, setTargetDate] = useState(client?.targetDate ?? '');
   const [notes, setNotes] = useState(client?.notes ?? '');
   const [status, setStatus] = useState<ClientStatus>(client?.status ?? 'new');
@@ -439,7 +566,7 @@ function ClientForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({ displayName, email, phone, targetDate, notes, status, creditLimit: trusted ? Number(limit) : null });
+        onSave({ displayName, email, phone, instagram, song, targetDate, notes, status, creditLimit: trusted ? Number(limit) : null });
       }}
     >
       <div className="form-grid">
@@ -458,8 +585,26 @@ function ClientForm({
         <input id="client-email" type="email" placeholder="do logowania" value={email} onChange={(e) => setEmail(e.target.value)} />
         <label htmlFor="client-phone">Telefon</label>
         <input id="client-phone" type="tel" maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <label htmlFor="client-instagram">Instagram</label>
+        <input
+          id="client-instagram"
+          type="text"
+          maxLength={120}
+          placeholder="nazwa profilu albo link"
+          value={instagram}
+          onChange={(e) => setInstagram(e.target.value)}
+        />
         <label htmlFor="client-date">Data ślubu</label>
         <input id="client-date" type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+        <label htmlFor="client-song">Piosenka</label>
+        <input
+          id="client-song"
+          type="text"
+          maxLength={200}
+          placeholder="np. Ed Sheeran – Perfect"
+          value={song}
+          onChange={(e) => setSong(e.target.value)}
+        />
         <label htmlFor="client-notes">Notatki</label>
         <textarea id="client-notes" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         <label htmlFor="client-status">Status</label>

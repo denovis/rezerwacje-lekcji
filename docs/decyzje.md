@@ -1,6 +1,6 @@
 # Decyzje projektu
 
-Wersja 0.11 z 13.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
+Wersja 0.12 z 29.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
 
 ## 1. Produkt
 
@@ -156,7 +156,7 @@ Szkoła (właściciel, admin) ustawia grafik na osobnej stronie „Ustawienia”
 
 Szkoła (właściciel, admin) prowadzi klientów na stronie „Klienci” (przycisk nad kalendarzem, obok „Ustawienia”). Lista par ma wyszukiwanie (nazwa, e-mail, telefon) i filtr „Na minusie”. Kliknięcie pary otwiera okienko z zakładkami „Historia”, „Wpłata” (gotówka, etap 4a), „Korekta” i „Dane”. Inne osoby wracają z tej strony do kalendarza. Zasady pilnuje `src/lib/clients.ts`, a zmiany danych, statusu i nieobecności trafiają do dziennika (`audit_log`).
 
-- **Dodawanie pary:** nazwa, e-mail, telefon, data ślubu, notatki i status (domyślnie nowa).
+- **Dodawanie pary:** nazwa, e-mail, telefon, Instagram, data ślubu, piosenka, notatki i status (domyślnie nowa). Instagram można wpisać jako nazwę profilu, @nazwę albo link; zapisujemy samą nazwę (etap 9).
   - Z adresem e-mail para dostaje konto logowania (to samo, jeśli adres jest już w systemie) i od razu loguje się linkiem z maila. Bez adresu para nie ma konta, ale szkoła wpisuje jej lekcje.
   - Adres e-mail i konto są unikalne w szkole, bez względu na wielkość liter.
   - Zmiana adresu łączy profil z kontem nowego adresu. Usunięcie adresu nie odłącza konta, którym para już się loguje.
@@ -185,6 +185,24 @@ Nowa para zapisuje się sama na stronie zapisów szkoły: `/zapisy/<adres szkoł
 - **Osoba z rolą w szkole** (właściciel, administrator, instruktor) nie zapisuje się jako para; profil klienta może jej założyć szkoła. Strona zapisów mówi jej to i pozwala się wylogować, żeby sprawdzić zapis innym adresem.
 - **Każda szkoła ma stronę zapisów** (bez wyłącznika). Strona jest dostępna tylko pod adresem, który szkoła sama komuś poda. Wyłącznik zapisów w ustawieniach jest w planie na później.
 - Zapis trafia do dziennika (`audit_log`, `client.registered`), a szkoła dostaje o nowej parze maila (etap 5b).
+
+### Karta pary i zgłoszenia z formularzy (etap 9)
+
+Na okres próbny dane par zbiera dalej formularz Tally i arkusz szkoły na Dysku Google, a płatności przechodzą przez Stripe (skrypt Google „Zaproszenia Tally”). Skrypt przesyła każde zgłoszenie także do aplikacji (decyzja 29.11.2026: arkusz → aplikacja, w jedną stronę). Zasady pilnuje `src/lib/form-import.ts`.
+
+- **Karta pary:** kliknięcie pary na stronie Klienci (albo „Karta pary” w okienku lekcji) otwiera okienko na zakładce „Karta”:
+  - lekcje na koncie i najbliższa lekcja;
+  - telefon (z linkiem do zadzwonienia i SMS-a), e-mail, Instagram (link do profilu), data ślubu, piosenka i notatki;
+  - zgłoszenia z formularzy od najnowszego, ze wszystkimi pytaniami i odpowiedziami oraz stanem płatności z arkusza.
+  - Dane zmienia się w zakładce „Dane”.
+- **Przyjmowanie zgłoszeń:** skrypt wysyła je na `POST /api/import/zgloszenia` z kluczem `IMPORT_TOKEN` (bez klucza import jest wyłączony). Jedna paczka to najwyżej 500 zgłoszeń; błędne zgłoszenie jest pomijane z powodem, a reszta się zapisuje.
+  - Każde zgłoszenie (ID z Tally) to jeden wiersz `client_form_entries`, więc skrypt może przesyłać je wielokrotnie (np. po zmianie w wierszu albo przy pełnej synchronizacji) i nic się nie dubluje.
+  - **Para:** najpierw ta, do której zgłoszenie już należy, potem para z tym samym adresem e-mail (bez względu na wielkość liter), inaczej nowa para: status nowy, nazwa z imienia i nazwiska z formularza, konto logowania jak przy dodaniu przez szkołę. Zgłoszenie bez adresu zakłada parę bez konta.
+  - **Import tylko uzupełnia puste pola** pary: telefon, Instagram, piosenkę i datę ślubu (rozpoznawane po treści pytania). Nazwy, adresu, statusu, limitu ani notatek nie zmienia: to, co wpisała szkoła, zostaje.
+  - **Płatność z arkusza** (stan, kwota, data) widać przy zgłoszeniu, ale nie dopisuje lekcji na konto. Lekcje dopisuje szkoła w zakładce „Wpłata”, dopóki nie ustalimy, ile lekcji daje która płatność.
+  - Nowa para i nowe zgłoszenie trafiają do dziennika (`client.imported`, `client_form.imported`).
+- Jeden klucz importu działa dla całej aplikacji, a szkołę wskazuje jej adres w treści. Osobne klucze dla kolejnych szkół dojdą przy sprzedaży innym.
+- Skrypt może wysyłać zgłoszenia tylko do aplikacji na serwerze; podpięcie skryptu jest w „Wersji na start” w `plan.md`.
 
 ### Przesuwanie lekcji (etap 6)
 
@@ -298,3 +316,5 @@ Etapy z listą rzeczy do zrobienia i stanem każdego z nich są w [plan.md](plan
 5. Zadania w tle (5a) — gotowe (PR #9), maile: przypomnienia i alerty dla szkoły (5b) — gotowe (PR #10).
 6. Przesuwanie lekcji przeciąganiem — gotowe (PR #11).
 7. Wiadomość do pary (mail albo SMS).
+8. Kalendarz pary bez dziur.
+9. Karta pary i zgłoszenia z formularzy — gotowe (PR #12).
