@@ -1291,3 +1291,77 @@ textarea {
   border-color: var(--accent);
   color: var(--accent-text);
 }
+
+/* Karta pary (etap 9): fakty w dwóch kolumnach, na telefonie jedna pod drugą. */
+.card-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 8px 0 4px;
+}
+
+.card-facts dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.card-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card-notes {
+  white-space: pre-wrap;
+}
+
+.form-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-entry {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+}
+
+.form-entry summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  cursor: pointer;
+}
+
+.form-answers {
+  margin: 8px 0 0;
+}
+
+.form-answer {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.form-answer dt {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.form-answer dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .card-facts {
+    grid-template-columns: 1fr;
+    gap: 0 0;
+  }
+
+  .card-facts dd {
+    margin-bottom: 8px;
+  }
+}

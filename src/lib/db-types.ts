@@ -137,15 +137,32 @@ export interface ClientBalances {
   organizationId: string | null;
 }
 
+export interface ClientFormEntries {
+  answers: Generated<Json>;
+  clientId: string;
+  createdAt: Generated<Timestamp>;
+  externalId: string;
+  id: Generated<string>;
+  organizationId: string;
+  paidAt: Timestamp | null;
+  paymentAmount: string | null;
+  paymentStatus: string | null;
+  source: string;
+  submittedAt: Timestamp | null;
+  updatedAt: Generated<Timestamp>;
+}
+
 export interface Clients {
   createdAt: Generated<Timestamp>;
   creditLimit: Generated<number>;
   displayName: string;
   email: string | null;
   id: Generated<string>;
+  instagram: string | null;
   notes: string | null;
   organizationId: string;
   phone: string | null;
+  song: string | null;
   status: Generated<ClientStatus>;
   targetDate: Timestamp | null;
   userId: string | null;
@@ -280,6 +297,7 @@ export interface DB {
   availabilityRules: AvailabilityRules;
   bookings: Bookings;
   clientBalances: ClientBalances;
+  clientFormEntries: ClientFormEntries;
   clients: Clients;
   creditEntries: CreditEntries;
   emailNotifications: EmailNotifications;

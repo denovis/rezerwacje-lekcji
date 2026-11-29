@@ -17,6 +17,8 @@ interface ServerContext {
   stripeWebhookSecret: string | null;
   /** Wysyłka maili (SMTP_URL; bez niego mail trafia tylko do logu serwera). */
   sendEmail: SendEmail;
+  /** Klucz importu zgłoszeń ze skryptu arkusza (IMPORT_TOKEN); null, gdy import wyłączony. */
+  importToken: string | null;
 }
 
 const store = globalThis as typeof globalThis & { __rezerwacjeLekcji?: ServerContext };
@@ -39,6 +41,7 @@ export function server(): ServerContext {
       payments: config.stripeSecretKey ? stripeGateway(config.stripeSecretKey) : null,
       stripeWebhookSecret: config.stripeWebhookSecret ?? null,
       sendEmail,
+      importToken: config.importToken ?? null,
     };
   }
   return store.__rezerwacjeLekcji;

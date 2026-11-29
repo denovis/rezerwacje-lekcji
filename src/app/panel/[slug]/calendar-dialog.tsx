@@ -273,7 +273,7 @@ function LessonDetails({
       </p>
       {data.isStaff ? (
         <p className="small">
-          <Link href={`/panel/${slug}/klienci?para=${lesson.clientId}`}>Historia lekcji i saldo pary ›</Link>
+          <Link href={`/panel/${slug}/klienci?para=${lesson.clientId}`}>Karta pary: kontakt, saldo, piosenka ›</Link>
         </p>
       ) : null}
       {lesson.pendingPayment ? (

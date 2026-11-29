@@ -15,6 +15,8 @@ export interface AppConfig {
   stripeSecretKey: string | undefined;
   /** Sekret podpisu webhooków Stripe (whsec_…); bez niego webhook odrzuca zdarzenia. */
   stripeWebhookSecret: string | undefined;
+  /** Klucz, którym skrypt arkusza szkoły przesyła zgłoszenia z formularzy; bez niego import jest wyłączony. */
+  importToken: string | undefined;
 }
 
 export function readConfig(env: Record<string, string | undefined> = process.env): AppConfig {
@@ -49,6 +51,11 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     throw new Error('STRIPE_WEBHOOK_SECRET musi zaczynać się od whsec_.');
   }
 
+  const importToken = env.IMPORT_TOKEN || undefined;
+  if (importToken && importToken.length < 24) {
+    throw new Error('IMPORT_TOKEN musi mieć co najmniej 24 znaki (losowy ciąg, np. z: openssl rand -base64 24).');
+  }
+
   return {
     appDatabaseUrl,
     baseUrl,
@@ -57,5 +64,6 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     mailFrom: env.MAIL_FROM || 'Rezerwacje lekcji <rezerwacje@localhost>',
     stripeSecretKey,
     stripeWebhookSecret,
+    importToken,
   };
 }
