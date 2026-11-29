@@ -10,6 +10,9 @@
 //  * Przed wstawieniem rezerwacji wygasłe blokady na czas płatności zmieniamy na 'expired'.
 //  * Odwołanie do cancel_deadline_hours przed lekcją zwraca lekcję (wpis booking_refund),
 //    później status late_cancelled i lekcja przepada. Historii nie zmieniamy, tylko dopisujemy.
+//  * Przesunięcie lekcji (etap 6) zmienia czas (i czasem instruktora) tej samej rezerwacji, bez zmian salda.
+//    Para przesuwa swoją lekcję tylko na wolny termin i tylko do terminu odwołania; szkoła na dowolną
+//    przyszłą godzinę, byle lekcja nie nachodziła na inną.
 import { withTenant, type Database, type Tx } from './db';
 import type { BookingStatus, ClientStatus, MemberRole } from './db-types';
 import { addDays, isLocalDate, localDateOf, localToInstant } from './local-time';
@@ -39,6 +42,11 @@ const MESSAGES = {
   already_started: 'Lekcja już się zaczęła, więc nie można jej odwołać.',
   invalid_time: 'Podaj poprawną datę i godzinę.',
   invalid_request: 'Nieprawidłowe dane formularza. Odśwież stronę i spróbuj ponownie.',
+  not_movable: 'Tej lekcji nie można przesunąć (jest odwołana, odbyta albo czeka na płatność).',
+  move_started: 'Lekcja już się zaczęła, więc nie można jej przesunąć.',
+  move_too_late:
+    'Minął termin, do którego możecie sami przesunąć lekcję (taki sam jak termin odwołania ze zwrotem). Skontaktujcie się ze szkołą.',
+  move_to_past: 'Nie można przesunąć lekcji na godzinę, która już minęła.',
 } as const;
 
 export type BookingErrorCode = keyof typeof MESSAGES;
@@ -141,6 +149,8 @@ async function instructorSlots(
   from: string,
   to: string,
   now: Date,
+  /** Rezerwacja, która nie zajmuje terminu: przesuwana lekcja może trafić w miejsce, które sama częściowo zajmuje. */
+  excludeBookingId?: string,
 ): Promise<Slot[]> {
   const rangeStart = new Date(localToInstant(from, 0, rules.timeZone));
   const rangeEnd = new Date(localToInstant(addDays(to, 1), 0, rules.timeZone));
@@ -167,15 +177,16 @@ async function instructorSlots(
     .where('startsAt', '<', rangeEnd)
     .execute();
   // Rezerwacje stykające się z zakresem też są potrzebne (przyklejanie, minimalna przerwa).
-  const busy = await tx
+  let busyQuery = tx
     .selectFrom('bookings')
     .select(['startsAt', 'blocksUntil'])
     .where('instructorId', '=', instructorId)
     .where('status', 'in', BLOCKING_STATUSES)
     .where((eb) => eb.or([eb('status', '!=', 'pending_payment'), eb('holdExpiresAt', '>', now)]))
     .where('blocksUntil', '>=', rangeStart)
-    .where('startsAt', '<=', rangeEnd)
-    .execute();
+    .where('startsAt', '<=', rangeEnd);
+  if (excludeBookingId) busyQuery = busyQuery.where('id', '!=', excludeBookingId);
+  const busy = await busyQuery.execute();
 
   return freeSlots({
     timeZone: rules.timeZone,
@@ -415,6 +426,127 @@ function needsOnlinePayment(status: ClientStatus, firstLessonPrepaid: boolean): 
 async function balanceOf(tx: Tx, clientId: string): Promise<number> {
   const row = await tx.selectFrom('clientBalances').select('balance').where('clientId', '=', clientId).executeTakeFirst();
   return row?.balance ?? 0;
+}
+
+export interface MoveBookingInput {
+  bookingId: string;
+  /** Nowy początek lekcji. */
+  startsAt: Date;
+  /** Instruktor nowego terminu (np. wolny termin innego instruktora); domyślnie ten sam. */
+  instructorId?: string;
+  now?: Date;
+}
+
+export interface MovedLesson {
+  bookingId: string;
+  previousStartsAt: Date;
+  startsAt: Date;
+  endsAt: Date;
+  instructorId: string;
+  /** Nowy termin jest taki sam jak stary: nic się nie zmieniło. */
+  unchanged: boolean;
+}
+
+/**
+ * Przesuwa zarezerwowaną lekcję na inny termin: ta sama rezerwacja i te same wpisy salda, nowy czas
+ * (długość lekcji i przerwa po niej zostają jak przy rezerwacji), czasem inny instruktor.
+ *  * Para: tylko swoją lekcję, tylko na wolny termin z reguł grafiku i najpóźniej do terminu odwołania.
+ *  * Szkoła: każdą lekcję, na dowolną przyszłą godzinę (także poza godzinami pracy), byle nie nachodziła na inną.
+ * Lekcji, która już się zaczęła, nie przesuwamy. Przesunięcie trafia do dziennika ('booking.moved').
+ */
+export async function moveBooking(db: Database, ctx: FirmContext, input: MoveBookingInput): Promise<MovedLesson> {
+  const now = input.now ?? new Date();
+  let byStaff = false;
+  try {
+    return await withTenant(db, ctx, async (tx) => {
+      const actor = await actorOf(tx, ctx);
+      byStaff = actor.isStaff;
+      const booking = await tx
+        .selectFrom('bookings')
+        .select(['id', 'clientId', 'instructorId', 'status', 'startsAt', 'endsAt', 'blocksUntil'])
+        .where('organizationId', '=', ctx.organizationId)
+        .where('id', '=', input.bookingId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!booking || (!actor.isStaff && booking.clientId !== actor.ownClientId)) throw new BookingError('booking_not_found');
+      if (booking.status !== 'confirmed') throw new BookingError('not_movable');
+      if (now.getTime() >= booking.startsAt.getTime()) throw new BookingError('move_started');
+
+      const rules = await loadFirmRules(tx, ctx.organizationId);
+      if (!actor.isStaff && now.getTime() > cancelDeadline(booking.startsAt, rules.cancelDeadlineHours).getTime()) {
+        throw new BookingError('move_too_late');
+      }
+      const startsAt = input.startsAt;
+      if (Number.isNaN(startsAt.getTime())) throw new BookingError('invalid_time');
+      if (startsAt.getTime() <= now.getTime()) throw new BookingError('move_to_past');
+
+      const instructorId = input.instructorId ?? booking.instructorId;
+      const instructor = await tx
+        .selectFrom('instructors')
+        .select('id')
+        .where('organizationId', '=', ctx.organizationId)
+        .where('id', '=', instructorId)
+        .where('active', '=', true)
+        .executeTakeFirst();
+      if (!instructor) throw new BookingError('instructor_not_found');
+
+      const lengthMs = booking.endsAt.getTime() - booking.startsAt.getTime();
+      const bufferMs = booking.blocksUntil.getTime() - booking.endsAt.getTime();
+      const endsAt = new Date(startsAt.getTime() + lengthMs);
+      const result: MovedLesson = {
+        bookingId: booking.id,
+        previousStartsAt: booking.startsAt,
+        startsAt,
+        endsAt,
+        instructorId,
+        unchanged: startsAt.getTime() === booking.startsAt.getTime() && instructorId === booking.instructorId,
+      };
+      if (result.unchanged) return result;
+
+      // Ograniczenie EXCLUDE nie może używać now(), więc wygasłe blokady zwalniamy tutaj.
+      await tx
+        .updateTable('bookings')
+        .set({ status: 'expired' })
+        .where('instructorId', '=', instructorId)
+        .where('status', '=', 'pending_payment')
+        .where('holdExpiresAt', '<=', now)
+        .execute();
+
+      if (!actor.isStaff) {
+        const day = localDateOf(startsAt.getTime(), rules.timeZone);
+        const slots = await instructorSlots(tx, rules, instructorId, lengthMs / MINUTE, day, day, now, booking.id);
+        if (!slots.some((slot) => slot.startsAt.getTime() === startsAt.getTime())) throw new BookingError('slot_unavailable');
+      }
+
+      await tx
+        .updateTable('bookings')
+        .set({ startsAt, endsAt, blocksUntil: new Date(endsAt.getTime() + bufferMs), instructorId })
+        .where('id', '=', booking.id)
+        .execute();
+      await tx
+        .insertInto('auditLog')
+        .values({
+          organizationId: ctx.organizationId,
+          actorUserId: ctx.userId,
+          action: 'booking.moved',
+          entity: 'bookings',
+          entityId: booking.id,
+          data: JSON.stringify({
+            from: booking.startsAt.toISOString(),
+            to: startsAt.toISOString(),
+            previousInstructorId: booking.instructorId,
+            instructorId,
+            byStaff: actor.isStaff,
+          }),
+        })
+        .execute();
+      return result;
+    });
+  } catch (err) {
+    // 23P01: nowy termin nachodzi na inną lekcję instruktora (ktoś go zajął albo szkoła wybrała zajętą godzinę).
+    if ((err as { code?: unknown }).code === '23P01') throw new BookingError(byStaff ? 'overlaps_booking' : 'slot_taken');
+    throw err;
+  }
 }
 
 export interface CancelBookingInput {

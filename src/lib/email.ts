@@ -138,3 +138,37 @@ export function clientRegisteredEmail(a: ClientRegisteredAlert): Email {
     ].join('\n'),
   };
 }
+
+export interface LessonMovedNotice {
+  to: string;
+  firmName: string;
+  serviceName: string;
+  /** Poprzedni termin, np. „piątek, 15 stycznia, 16:00”. */
+  previous: string;
+  /** Nowy termin: dzień i godziny, np. „sobota, 16 stycznia”, „17:00”, „17:45”. */
+  day: string;
+  start: string;
+  end: string;
+  instructorName: string;
+  calendarUrl: string;
+}
+
+export function lessonMovedEmail(m: LessonMovedNotice): Email {
+  return {
+    to: m.to,
+    subject: `Zmiana terminu lekcji: ${m.day}, ${m.start}`,
+    text: [
+      'Dzień dobry,',
+      '',
+      `Termin Waszej lekcji się zmienił (${m.firmName}). Nowy termin:`,
+      `${m.serviceName}, ${m.day}, ${m.start}–${m.end}`,
+      `Instruktor: ${m.instructorName}`,
+      '',
+      `Poprzedni termin: ${m.previous}.`,
+      `Jeśli nowy termin Wam nie pasuje, skontaktujcie się ze szkołą. Kalendarz i Wasze lekcje: ${m.calendarUrl}`,
+      '',
+      'Do zobaczenia!',
+      m.firmName,
+    ].join('\n'),
+  };
+}

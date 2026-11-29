@@ -3,9 +3,11 @@
 // Klient klika wolny termin, żeby zarezerwować, i swoją lekcję, żeby ją odwołać.
 // Szkoła dodatkowo klika puste miejsce w siatce, żeby wpisać lekcję o dowolnej godzinie, wolne
 // albo dodatkowe godziny; wolne widać jako szary pas. Instruktor tylko ogląda swoje lekcje.
+// Lekcję można przeciągnąć na inny termin (myszą albo palcem): szkoła na dowolną przyszłą godzinę,
+// para swoją na wolny termin. Po upuszczeniu okienko pyta o potwierdzenie (etap 6).
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   layoutDay,
   type CalendarDay,
@@ -14,14 +16,16 @@ import {
   type CalendarSlot,
   type WeekData,
 } from '../../../lib/week-layout';
-import { CalendarDialog, type DialogState } from './calendar-dialog';
+import { CalendarDialog, type DialogState, type MoveTarget } from './calendar-dialog';
 import { EXCEPTION_TITLES } from './exception-form';
 import { Toast, useToast, type Message } from './ui';
 
 /** Wysokość minuty w siatce (godzina = 72 px). */
 const PX_PER_MINUTE = 1.2;
-/** Kliknięcie w pustą siatkę zaokrąglamy do tylu minut. */
+/** Kliknięcie w pustą siatkę i przeciąganie zaokrąglamy do tylu minut. */
 const SNAP_MINUTES = 15;
+/** Przeciąganie zaczyna się po przesunięciu o tyle pikseli; krótszy ruch to zwykłe kliknięcie. */
+const DRAG_THRESHOLD = { mouse: 5, other: 8 };
 
 export interface CalendarLinks {
   previous: string;
@@ -77,6 +81,7 @@ export function WeekCalendar({
     onLesson: (lesson) => open({ type: 'lesson', lesson }),
     onException: (exception) => open({ type: 'exception', exception }),
   };
+  const canDrag = data.lessons.some((l) => l.move);
 
   return (
     <section className="calendar" aria-label="Kalendarz">
@@ -132,9 +137,11 @@ export function WeekCalendar({
             ? 'Lekcje, które prowadzisz. Kliknij lekcję, żeby zobaczyć szczegóły.'
             : data.isStaff
               ? view === 'calendar'
-                ? 'Kliknij puste miejsce, żeby wpisać lekcję, wolne albo dodatkowe godziny. Kliknij lekcję albo wolne, żeby je odwołać.'
-                : 'Kliknij wolną godzinę, żeby wpisać lekcję. Kliknij lekcję albo wolne, żeby je odwołać.'
-              : 'Kliknij wolny termin, żeby zarezerwować. Kliknij swoją lekcję, żeby ją odwołać.'}
+                ? 'Kliknij puste miejsce, żeby wpisać lekcję, wolne albo dodatkowe godziny. Kliknij lekcję albo wolne, żeby je odwołać. Przeciągnij lekcję, żeby ją przesunąć.'
+                : 'Kliknij wolną godzinę, żeby wpisać lekcję. Kliknij lekcję albo wolne, żeby je odwołać lub przesunąć.'
+              : view === 'calendar' && canDrag
+                ? 'Kliknij wolny termin, żeby zarezerwować. Kliknij swoją lekcję, żeby ją odwołać, albo przeciągnij ją na wolny termin.'
+                : 'Kliknij wolny termin, żeby zarezerwować. Kliknij swoją lekcję, żeby ją odwołać albo przesunąć.'}
         </span>
       </p>
 
@@ -142,6 +149,7 @@ export function WeekCalendar({
         <CalendarGrid
           data={data}
           {...handlers}
+          canBookAt={canBookAt}
           onEmpty={
             data.isStaff
               ? (date, minutes) => {
@@ -149,6 +157,7 @@ export function WeekCalendar({
                 }
               : undefined
           }
+          onMove={(lesson, target) => open({ type: 'move', lesson, target })}
         />
       ) : (
         <AgendaList data={data} {...handlers} />
@@ -183,6 +192,7 @@ export function WeekCalendar({
 function dialogKey(state: DialogState): string {
   if (state.type === 'slot') return `slot:${state.slot.key}`;
   if (state.type === 'lesson') return `lesson:${state.lesson.id}`;
+  if (state.type === 'move') return `move:${state.lesson.id}:${state.target.date}:${state.target.start}`;
   if (state.type === 'exception') return `exception:${state.exception.key}`;
   return `new:${state.date}:${state.time}`;
 }
@@ -198,13 +208,23 @@ type GridItem = ({ kind: 'lesson'; lesson: CalendarLesson } | { kind: 'slot'; sl
   end: number;
 };
 
+/** Przeciągana lekcja i miejsce, nad którym jest teraz: tam pokazujemy jej cień. */
+interface Drag {
+  lesson: CalendarLesson;
+  target: (MoveTarget & { valid: boolean }) | null;
+}
+
 function CalendarGrid({
   data,
   onEmpty,
+  onMove,
+  canBookAt,
   ...handlers
 }: Handlers & {
   data: WeekData;
   onEmpty?: (date: string, minutes: number) => void;
+  onMove: (lesson: CalendarLesson, target: MoveTarget) => void;
+  canBookAt: (date: string, minutes: number) => boolean;
 }) {
   const { range } = data;
   const hours: number[] = [];
@@ -226,8 +246,93 @@ function CalendarGrid({
     box.scrollLeft = offset - (times?.offsetWidth ?? 0);
   }, [data.weekStart]);
 
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // Kliknięcie, które przeglądarka wysyła po upuszczeniu, nie otwiera okienka lekcji ani nowej lekcji.
+  const justDropped = useRef(false);
+
+  /** Gdzie wyląduje lekcja, gdy upuścimy ją w punkcie (x, y) ekranu; grab = minuty od początku lekcji do miejsca chwytu. */
+  const targetAt = (lesson: CalendarLesson, x: number, y: number, grab: number): Drag['target'] => {
+    const column = document.elementFromPoint(x, y)?.closest<HTMLElement>('.cal-day[data-date]');
+    const day = data.days.find((d) => d.date === column?.dataset.date);
+    if (!column || !day) return null;
+    const length = lesson.end - lesson.start;
+    const pointer = range.start + (y - column.getBoundingClientRect().top) / PX_PER_MINUTE;
+    if (!data.isStaff) {
+      // Para upuszcza tylko na wolny termin: lekcja „wskakuje” na jego początek.
+      const slot = data.slots.find((s) => s.date === day.date && s.start <= pointer && pointer < s.end);
+      if (slot) {
+        return {
+          date: day.date,
+          start: slot.start,
+          startsAt: slot.startsAt,
+          instructorId: slot.instructorId,
+          instructorName: slot.instructorName,
+          valid: true,
+        };
+      }
+    }
+    const snapped = Math.round((pointer - grab) / SNAP_MINUTES) * SNAP_MINUTES;
+    const start = Math.max(range.start, Math.min(snapped, range.end - length));
+    const same = day.date === lesson.date && start === lesson.start;
+    const overlaps = data.lessons.some(
+      (l) =>
+        l.id !== lesson.id &&
+        l.blocksCalendar &&
+        l.date === day.date &&
+        l.instructorId === lesson.instructorId &&
+        l.start < start + length &&
+        start < l.end,
+    );
+    return { date: day.date, start, valid: data.isStaff && !same && !overlaps && canBookAt(day.date, start) };
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, lesson: CalendarLesson) => {
+    if (!lesson.move || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const tile = event.currentTarget.getBoundingClientRect();
+    const state = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      grab: (event.clientY - tile.top) / PX_PER_MINUTE,
+      threshold: event.pointerType === 'mouse' ? DRAG_THRESHOLD.mouse : DRAG_THRESHOLD.other,
+      active: false,
+      target: null as Drag['target'],
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== state.pointerId) return;
+      if (!state.active) {
+        if (Math.hypot(e.clientX - state.x, e.clientY - state.y) < state.threshold) return;
+        state.active = true;
+      }
+      e.preventDefault();
+      state.target = targetAt(lesson, e.clientX, e.clientY, state.grab);
+      setDrag({ lesson, target: state.target });
+    };
+    const finish = (drop: boolean) => (e: PointerEvent) => {
+      if (e.pointerId !== state.pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      if (!state.active) return;
+      justDropped.current = true;
+      setTimeout(() => {
+        justDropped.current = false;
+      }, 0);
+      setDrag(null);
+      if (drop && state.target?.valid) {
+        const { valid: _valid, ...target } = state.target;
+        onMove(lesson, target);
+      }
+    };
+    const up = finish(true);
+    const cancel = finish(false);
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  };
+
   return (
-    <div className="cal-scroll" ref={scroller}>
+    <div className={`cal-scroll${drag ? ' dragging' : ''}`} ref={scroller}>
       <div className="cal" style={style}>
         <div className="cal-corner" />
         {data.days.map((day) => (
@@ -244,7 +349,16 @@ function CalendarGrid({
           ))}
         </div>
         {data.days.map((day) => (
-          <DayColumn key={day.date} day={day} data={data} onEmpty={onEmpty} {...handlers} />
+          <DayColumn
+            key={day.date}
+            day={day}
+            data={data}
+            onEmpty={onEmpty}
+            {...handlers}
+            drag={drag}
+            justDropped={justDropped}
+            onDragStart={startDrag}
+          />
         ))}
       </div>
     </div>
@@ -258,10 +372,16 @@ function DayColumn({
   onLesson,
   onException,
   onEmpty,
+  drag,
+  justDropped,
+  onDragStart,
 }: Handlers & {
   day: CalendarDay;
   data: WeekData;
   onEmpty?: (date: string, minutes: number) => void;
+  drag: Drag | null;
+  justDropped: { current: boolean };
+  onDragStart: (event: ReactPointerEvent<HTMLButtonElement>, lesson: CalendarLesson) => void;
 }) {
   const { range } = data;
   const items: GridItem[] = [
@@ -279,9 +399,11 @@ function DayColumn({
   const many = data.instructors.length > 1;
   const forSchool = data.isStaff || data.isInstructor;
   const clickable = Boolean(onEmpty) && !day.isPast;
+  const ghost = drag?.target?.date === day.date ? drag.target : null;
+  const ghostLength = drag ? drag.lesson.end - drag.lesson.start : 0;
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!onEmpty || day.isPast) return;
+    if (!onEmpty || day.isPast || justDropped.current) return;
     const top = event.currentTarget.getBoundingClientRect().top;
     const minutes = range.start + Math.floor((event.clientY - top) / PX_PER_MINUTE / SNAP_MINUTES) * SNAP_MINUTES;
     onEmpty(day.date, Math.min(minutes, range.end - SNAP_MINUTES));
@@ -292,6 +414,7 @@ function DayColumn({
       className={`cal-day${day.isPast ? ' past' : ''}${day.isToday ? ' today' : ''}${clickable ? ' clickable' : ''}`}
       onClick={handleClick}
       aria-label={day.label}
+      data-date={day.date}
     >
       {bands.map((band) => {
         const top = (Math.max(band.start, range.start) - range.start) * PX_PER_MINUTE;
@@ -344,17 +467,19 @@ function DayColumn({
           );
         }
         const lesson = item.lesson;
+        const movable = lesson.move !== null;
         return (
           <button
             key={lesson.id}
             type="button"
-            className={`cal-event lesson status-${lesson.status}`}
+            className={`cal-event lesson status-${lesson.status}${movable ? ' movable' : ''}${drag?.lesson.id === lesson.id ? ' drag-source' : ''}`}
             style={style}
+            onPointerDown={movable ? (event) => onDragStart(event, lesson) : undefined}
             onClick={(event) => {
               event.stopPropagation();
-              onLesson(lesson);
+              if (!justDropped.current) onLesson(lesson);
             }}
-            aria-label={`Lekcja: ${lesson.dateLabel}, ${lesson.timeLabel}, ${forSchool ? lesson.clientName : lesson.serviceName}, ${lesson.statusLabel}`}
+            aria-label={`Lekcja: ${lesson.dateLabel}, ${lesson.timeLabel}, ${forSchool ? lesson.clientName : lesson.serviceName}, ${lesson.statusLabel}${movable ? ', można przeciągnąć na inny termin' : ''}`}
           >
             <span className="cal-event-time">{lesson.timeLabel}</span>
             <span className="cal-event-title">{forSchool ? lesson.clientName : lesson.serviceName}</span>
@@ -362,6 +487,25 @@ function DayColumn({
           </button>
         );
       })}
+      {ghost ? (
+        <div
+          className={`cal-event lesson drag-ghost${ghost.valid ? '' : ' invalid'}`}
+          style={{
+            top: (ghost.start - range.start) * PX_PER_MINUTE,
+            height: Math.max(18, ghostLength * PX_PER_MINUTE - 2),
+            left: 2,
+            width: 'calc(100% - 4px)',
+          }}
+          aria-hidden="true"
+        >
+          <span className="cal-event-time">
+            {clock(ghost.start)}–{clock(ghost.start + ghostLength)}
+          </span>
+          <span className="cal-event-title">
+            {ghost.valid ? 'upuść tutaj' : data.isStaff ? 'tu nie można' : 'tylko na wolny termin'}
+          </span>
+        </div>
+      ) : null}
       {day.isToday && data.now.minutes >= range.start && data.now.minutes <= range.end ? (
         <div className="cal-now" style={{ top: (data.now.minutes - range.start) * PX_PER_MINUTE }} aria-hidden="true" />
       ) : null}

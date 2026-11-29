@@ -7,16 +7,20 @@
 //  * Alerty dla szkoły, do właścicieli i administratorów: płatność, która dotarła po zwolnieniu terminu
 //    (payment.late w dzienniku) i nowa para, która zapisała się sama (client.registered).
 //    Tylko o zdarzeniach z ostatnich 7 dni, żeby po długiej przerwie nie zasypać szkoły starymi alertami.
-//  * Każdy mail najwyżej raz na adresata: wiersz w email_notifications powstaje przed wysyłką, a unikalny klucz
-//    nie wpuści drugiego (także z drugiego procesu). Nieudana wysyłka zostaje jako 'failed' z błędem; kolejne
+//  * Zmiana terminu (etap 6): gdy szkoła przesunie lekcję pary, para dostaje maila z nowym i poprzednim terminem
+//    (booking.moved w dzienniku). Przesunięcie przez samą parę nie wysyła maila.
+//  * Każdy mail najwyżej raz na adresata i termin lekcji (subject_at): wiersz w email_notifications powstaje
+//    przed wysyłką, a unikalny klucz nie wpuści drugiego (także z drugiego procesu). Po przesunięciu lekcji
+//    przypomnienie przychodzi jeszcze raz, już o nowym terminie. Nieudana wysyłka zostaje jako 'failed' z błędem; kolejne
 //    przebiegi próbują ponownie, razem najwyżej MAX_ATTEMPTS razy, o ile mail jest jeszcze aktualny
 //    (np. lekcja się nie zaczęła i nie została odwołana).
 import { cancelDeadline } from './bookings';
-import { withTenant, type Database } from './db';
+import { withTenant, type Database, type Tx } from './db';
 import type { EmailKind } from './db-types';
 import {
   clientRegisteredEmail,
   latePaymentEmail,
+  lessonMovedEmail,
   lessonReminderEmail,
   type Email,
   type SendEmail,
@@ -46,6 +50,8 @@ interface Outgoing {
   kind: EmailKind;
   entityId: string;
   recipient: string;
+  /** Termin lekcji, którego dotyczy mail (przypomnienie, zmiana terminu); null przy alertach. */
+  subjectAt: Date | null;
   email: Email;
 }
 
@@ -105,6 +111,7 @@ function claimFirmEmails(db: Database, organizationId: string, baseUrl: string, 
           kind: 'lesson_reminder',
           entityId: l.id,
           recipient: l.email,
+          subjectAt: l.startsAt,
           email: lessonReminderEmail({
             to: l.email,
             firmName: firm.name,
@@ -123,9 +130,9 @@ function claimFirmEmails(db: Database, organizationId: string, baseUrl: string, 
     // 2. Alerty dla szkoły o zdarzeniach z dziennika.
     const events = await tx
       .selectFrom('auditLog')
-      .select(['action', 'entityId'])
+      .select(['action', 'entityId', 'data'])
       .where('organizationId', '=', organizationId)
-      .where('action', 'in', ['payment.late', 'client.registered'])
+      .where('action', 'in', ['payment.late', 'client.registered', 'booking.moved'])
       .where('createdAt', '>=', new Date(now.getTime() - ALERT_WINDOW_DAYS * DAY))
       .where('entityId', 'is not', null)
       .execute();
@@ -141,6 +148,29 @@ function claimFirmEmails(db: Database, organizationId: string, baseUrl: string, 
 
       for (const event of events) {
         const entityId = event.entityId!;
+        if (event.action === 'booking.moved') {
+          const moved = await lessonMovedNotice(tx, organizationId, entityId, event.data, now);
+          if (moved) {
+            outgoing.push({
+              kind: 'lesson_moved',
+              entityId,
+              recipient: moved.email,
+              subjectAt: moved.startsAt,
+              email: lessonMovedEmail({
+                to: moved.email,
+                firmName: firm.name,
+                serviceName: moved.serviceName,
+                previous: `${formatDay(moved.previousStartsAt, tz)}, ${formatTime(moved.previousStartsAt, tz)}`,
+                day: formatDay(moved.startsAt, tz),
+                start: formatTime(moved.startsAt, tz),
+                end: formatTime(moved.endsAt, tz),
+                instructorName: moved.instructorName,
+                calendarUrl: link(baseUrl, `/panel/${firm.slug}`),
+              }),
+            });
+          }
+          continue;
+        }
         let alert: ((to: string) => Email) | null = null;
         let kind: EmailKind;
         if (event.action === 'payment.late') {
@@ -192,16 +222,17 @@ function claimFirmEmails(db: Database, organizationId: string, baseUrl: string, 
           }
         }
         if (!alert) continue;
-        for (const { email } of staff) outgoing.push({ kind, entityId, recipient: email, email: alert(email) });
+        for (const { email } of staff) outgoing.push({ kind, entityId, recipient: email, subjectAt: null, email: alert(email) });
       }
     }
     if (outgoing.length === 0) return [];
 
     // 3. Rezerwacja: nowe maile dostają wiersz 'sending'; nieudane wcześniej (do MAX_ATTEMPTS prób) wracają do wysyłki.
-    const key = (o: { kind: string; entityId: string; recipient: string }) => `${o.kind}|${o.entityId}|${lower(o.recipient)}`;
+    const key = (o: { kind: string; entityId: string; recipient: string; subjectAt: Date | null }) =>
+      `${o.kind}|${o.entityId}|${lower(o.recipient)}|${o.subjectAt?.toISOString() ?? ''}`;
     const existing = await tx
       .selectFrom('emailNotifications')
-      .select(['id', 'kind', 'entityId', 'recipient', 'status', 'attempts'])
+      .select(['id', 'kind', 'entityId', 'recipient', 'subjectAt', 'status', 'attempts'])
       .where('organizationId', '=', organizationId)
       .where('entityId', 'in', [...new Set(outgoing.map((o) => o.entityId))])
       .execute();
@@ -213,9 +244,11 @@ function claimFirmEmails(db: Database, organizationId: string, baseUrl: string, 
       // Drugi proces w tej samej chwili: unikalny klucz wpuści tylko jeden wiersz, a drugi nic nie dostanie.
       const inserted = await tx
         .insertInto('emailNotifications')
-        .values(fresh.map((o) => ({ organizationId, kind: o.kind, entityId: o.entityId, recipient: o.recipient })))
-        .onConflict((oc) => oc.columns(['organizationId', 'kind', 'entityId', 'recipient']).doNothing())
-        .returning(['id', 'kind', 'entityId', 'recipient'])
+        .values(
+          fresh.map((o) => ({ organizationId, kind: o.kind, entityId: o.entityId, recipient: o.recipient, subjectAt: o.subjectAt })),
+        )
+        .onConflict((oc) => oc.columns(['organizationId', 'kind', 'entityId', 'recipient', 'subjectAt']).doNothing())
+        .returning(['id', 'kind', 'entityId', 'recipient', 'subjectAt'])
         .execute();
       for (const row of inserted) {
         const o = fresh.find((candidate) => key(candidate) === key(row));
@@ -239,7 +272,36 @@ function claimFirmEmails(db: Database, organizationId: string, baseUrl: string, 
 }
 
 /**
- * Wysyła maile jednej firmy: przypomnienia o lekcjach i alerty dla szkoły.
+ * Lekcja przesunięta przez szkołę, o której para ma dostać maila: nadal zarezerwowana, jeszcze się nie zaczęła
+ * i nadal w terminie z tego przesunięcia (przy kolejnym przesunięciu mail idzie o ostatnim terminie).
+ */
+async function lessonMovedNotice(tx: Tx, organizationId: string, bookingId: string, data: unknown, now: Date) {
+  const moved = data as { from?: string; to?: string; byStaff?: boolean } | null;
+  if (!moved?.byStaff || !moved.from || !moved.to) return null;
+  const lesson = await tx
+    .selectFrom('bookings as b')
+    .innerJoin('clients as c', 'c.id', 'b.clientId')
+    .leftJoin('users as u', 'u.id', 'c.userId')
+    .innerJoin('services as s', 's.id', 'b.serviceId')
+    .innerJoin('instructors as i', 'i.id', 'b.instructorId')
+    .select((eb) => [
+      'b.startsAt',
+      'b.endsAt',
+      'b.status',
+      's.name as serviceName',
+      'i.name as instructorName',
+      eb.fn.coalesce('c.email', 'u.email').as('email'),
+    ])
+    .where('b.organizationId', '=', organizationId)
+    .where('b.id', '=', bookingId)
+    .executeTakeFirst();
+  if (!lesson?.email || lesson.status !== 'confirmed' || lesson.startsAt <= now) return null;
+  if (lesson.startsAt.toISOString() !== new Date(moved.to).toISOString()) return null;
+  return { ...lesson, email: lesson.email, previousStartsAt: new Date(moved.from) };
+}
+
+/**
+ * Wysyła maile jednej firmy: przypomnienia o lekcjach, zmiany terminu i alerty dla szkoły.
  * Wysyłka idzie poza transakcją bazy; wynik każdego maila zapisujemy zaraz po nim.
  */
 export async function sendFirmEmails(

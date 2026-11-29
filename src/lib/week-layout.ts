@@ -33,8 +33,15 @@ export interface CalendarLesson extends Timed {
   blocksCalendar: boolean;
   clientId: string;
   clientName: string;
+  instructorId: string;
   instructorName: string;
+  serviceId: string;
   serviceName: string;
+  /**
+   * Lekcję można przesunąć (przeciągnięciem albo w okienku): szkoła każdą zarezerwowaną, która się nie zaczęła;
+   * para swoją do terminu odwołania (until: do kiedy, np. „10 stycznia, godz. 16:00”).
+   */
+  move: { until: string | null } | null;
   /** Szkoła: „mark” — można oznaczyć nieobecność (lekcja już się zaczęła), „undo” — można ją cofnąć. */
   noShow: 'mark' | 'undo' | null;
   /** Para: lekcja czeka na płatność online do tej godziny (można zapłacić albo zrezygnować). */

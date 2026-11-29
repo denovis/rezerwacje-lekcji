@@ -123,8 +123,18 @@ export async function loadWeek(db: Database, ctx: FirmContext, query: WeekQuery 
       blocksCalendar: BLOCKING_STATUSES.includes(status),
       clientId: booking.clientId,
       clientName: booking.clientName,
+      instructorId: booking.instructorId,
       instructorName: booking.instructorName,
+      serviceId: booking.serviceId,
       serviceName: booking.serviceName,
+      // Szkoła przesuwa każdą zarezerwowaną lekcję przed jej początkiem; para swoją do terminu odwołania.
+      move: !cancellable
+        ? null
+        : overview.isStaff
+          ? { until: null }
+          : now.getTime() <= deadline.getTime()
+            ? { until: `${formatDate(deadline, timeZone)}, godz. ${formatTime(deadline, timeZone)}` }
+            : null,
       noShow: !overview.isStaff
         ? null
         : booking.status === 'no_show'
