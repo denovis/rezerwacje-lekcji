@@ -86,7 +86,20 @@ interface CleanEntry {
   payment: { status: string | null; amount: string | null; paidAt: Date | null };
 }
 
-/** Sprawdza i porządkuje zgłoszenie; odpowiedzi rozpoznaje po treści pytania (Instagram, piosenka, data ślubu). */
+/** Zgoda z formularza (długa treść regulaminu i RODO) w karcie pary pod krótką nazwą. */
+const CONSENT_LABEL = 'Zgoda na regulamin i przetwarzanie danych';
+/** Odpowiedź „nie wiem” w propozycjach utworów nie jest piosenką pary. */
+const NO_SONG = /^(nie wiem|nie wiemy|jeszcze nie wiemy|brak|nie|-|—|–)\.?$/i;
+
+/**
+ * Sprawdza i porządkuje zgłoszenie. Odpowiedzi rozpoznaje po treści pytania z formularzy szkoły (stan na 29.11.2026):
+ *  * data ślubu: „Data ślubu”, „Data Waszego ślubu:” (pełna data; sam „Rok ślubu” zostaje tylko w odpowiedziach),
+ *  * piosenka: „Wasze propozycje utworów do pierwszego tańca…” albo pytanie o piosenkę (bez „nie wiem”),
+ *  * Instagram: pytanie z „Instagram”,
+ *  * druga osoba z pary (warsztaty): „Imię i nazwisko drugiej osoby:” i „Nazwisko (2)” — wtedy nazwa pary to obie osoby,
+ *  * e-mail i telefon z odpowiedzi, gdy nie ma ich w głównej zakładce arkusza.
+ * Długie zgody na regulamin i RODO dostają krótką nazwę, a powtórzone odpowiedzi trafiają do karty raz.
+ */
 export function cleanEntry(input: unknown): CleanEntry {
   if (!input || typeof input !== 'object') throw new SkipEntry('zgłoszenie nie jest obiektem');
   const e = input as Record<string, unknown>;
@@ -94,37 +107,61 @@ export function cleanEntry(input: unknown): CleanEntry {
   if (!externalId) throw new SkipEntry('brak ID zgłoszenia');
   const source = text(e.form, 200);
   if (!source) throw new SkipEntry('brak nazwy formularza');
-  const email = text(e.email, 254)?.toLowerCase() ?? null;
-  if (email && !EMAIL.test(email)) throw new SkipEntry('nieprawidłowy adres e-mail');
 
   const rawAnswers = e.answers ?? [];
   if (!Array.isArray(rawAnswers) || rawAnswers.length > MAX_ANSWERS) throw new SkipEntry('nieprawidłowa lista odpowiedzi');
+  const seen = new Set<string>();
   const answers = rawAnswers
     .map((a) => {
       if (!a || typeof a !== 'object') throw new SkipEntry('nieprawidłowa odpowiedź');
       const { label, value } = a as Record<string, unknown>;
-      return { label: text(label, 300) ?? '', value: text(value, 2000) ?? '' };
+      const cleanLabel = text(label, 300) ?? '';
+      return { label: /^wysyłając zgłoszenie akceptuj/i.test(cleanLabel) ? CONSENT_LABEL : cleanLabel, value: text(value, 2000) ?? '' };
     })
-    .filter((a) => a.label && a.value);
+    .filter((a) => {
+      const key = `${a.label}\u0000${a.value}`;
+      if (!a.label || !a.value || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 
   let instagram: string | null = null;
   let song: string | null = null;
   let targetDate: string | null = null;
+  let partner: string | null = null;
+  let partnerSurname: string | null = null;
+  let answerEmail: string | null = null;
+  let answerPhone: string | null = null;
   for (const { label, value } of answers) {
     if (!instagram && /insta/i.test(label)) instagram = instagramHandle(value) ?? null;
-    if (!song && /piosenk|utw[oó]r|song/i.test(label)) song = value.slice(0, 200);
-    if (!targetDate && /data (ślubu|wesela)/i.test(label)) targetDate = weddingDateFrom(value);
+    if (!song && /piosenk|utw[oó]r|song/i.test(label) && !NO_SONG.test(value)) song = value.slice(0, 200);
+    // Bez \b przed „ślubu”: w JavaScripcie \b nie widzi granicy słowa przy polskich literach.
+    if (!targetDate && /\bdata\b[^:]*(ślubu|wesela)/i.test(label)) targetDate = weddingDateFrom(value);
+    if (!partner && /drugiej osoby/i.test(label)) partner = value.slice(0, 40);
+    if (!partnerSurname && /^nazwisko\s*\(2\)/i.test(label)) partnerSurname = value.slice(0, 40);
+    if (!answerEmail && /e-?mail/i.test(label) && EMAIL.test(value.trim())) answerEmail = value.trim().toLowerCase();
+    if (!answerPhone && /telefon/i.test(label)) answerPhone = value.slice(0, 40);
   }
 
+  const email = text(e.email, 254)?.toLowerCase() ?? answerEmail;
+  if (email && !EMAIL.test(email)) throw new SkipEntry('nieprawidłowy adres e-mail');
+
   const payment = e.payment && typeof e.payment === 'object' ? (e.payment as Record<string, unknown>) : {};
-  const name = [text(e.firstName, 40), text(e.lastName, 40)].filter(Boolean).join(' ') || email || 'Para z formularza';
+  const person = [text(e.firstName, 40), text(e.lastName, 40)].filter(Boolean).join(' ');
+  // Druga osoba: „Piotr” + „Nowak” albo od razu „Piotr Nowak” (wtedy nazwiska nie dopisujemy drugi raz).
+  const second = partner
+    ? partnerSurname && !partner.toLowerCase().includes(partnerSurname.toLowerCase())
+      ? `${partner} ${partnerSurname}`
+      : partner
+    : null;
+  const name = (person && second ? `${person} i ${second}` : person) || email || 'Para z formularza';
   return {
     externalId,
     source,
     submittedAt: instant(e.submittedAt),
     name: name.slice(0, 80),
     email,
-    phone: text(e.phone, 40),
+    phone: text(e.phone, 40) ?? answerPhone,
     answers,
     instagram,
     song,

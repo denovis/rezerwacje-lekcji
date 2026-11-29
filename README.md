@@ -64,5 +64,6 @@ src/lib/         baza (withTenant), logowanie, maile, ustawienia, wolne terminy 
                  rezerwacje i odwołania (bookings), dane kalendarza (week),
                  zadania w tle (background), maile z zadań w tle (notifications) + testy
 src/instrumentation.ts  start zadań w tle razem z serwerem aplikacji
+integrations/    dodatek do skryptu Google arkusza zgłoszeń (apps-script/app-sync.gs)
 docs/            decyzje i model danych
 ```

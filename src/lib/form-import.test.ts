@@ -6,7 +6,7 @@ import { appTestDatabaseUrl, createOrg, createPool, createUser } from '../../db/
 import type { FirmContext } from './bookings';
 import { addClient, ClientError, clientFormEntries, instagramHandle } from './clients';
 import { createDb, type Database } from './db';
-import { firmIdBySlug, importAuthorized, importFormEntries, weddingDateFrom, type FormEntryInput } from './form-import';
+import { cleanEntry, firmIdBySlug, importAuthorized, importFormEntries, weddingDateFrom, type FormEntryInput } from './form-import';
 
 let owner: pg.Pool;
 let db: Database;
@@ -257,6 +257,96 @@ describe('Zgłoszenia z formularzy ze skryptu arkusza', () => {
     expect(weddingDateFrom('2027-06-19')).toBe('2027-06-19');
     expect(weddingDateFrom('2027')).toBeNull();
     expect(weddingDateFrom('31.02.2027')).toBeNull();
+  });
+});
+
+/** Zgoda z formularzy szkoły (długa treść; skrót, żeby test był czytelny). */
+const CONSENT =
+  'Wysyłając zgłoszenie akceptuje regulamin dostępny na stronie internetowej www.studiozakreceni.pl oraz wyrażam zgodę na przetwarzanie moich danych osobowych…';
+
+describe('Prawdziwe formularze szkoły (nagłówki zakładek z 29.11.2026, dane wymyślone)', () => {
+  it('zgłoszenie z formularza zajęć regularnych: data ślubu, propozycje utworów, e-mail i telefony z odpowiedzi trafiają do pary', async () => {
+    const firm = await createFirm();
+    const email = uniqueEmail('kasia');
+    await importFormEntries(db, firm.orgId, [
+      entry({
+        form: 'Zajęcia regularne',
+        firstName: 'Kasia Testowa',
+        lastName: null,
+        email: null,
+        phone: null,
+        answers: [
+          { label: 'Data Waszego ślubu:', value: '2027-06-19' },
+          { label: 'Adres e-mail jednej osoby z pary:', value: email },
+          { label: 'Wasze numery telefonów', value: '600 111 222, 600 333 444' },
+          { label: 'Miejsce Waszego wesela (nazwa + miejscowość):', value: 'Dwór Testowy, Gliwice' },
+          { label: 'Z którą instruktorką chcielibyście mieć lekcje?', value: 'Ania' },
+          { label: 'Który pakiet lekcji pierwszego tańca wybieracie? (jest możliwość zmiany wybranego pakietu).', value: 'Pakiet 5 lekcji' },
+          {
+            label: 'Wasze propozycje utworów do pierwszego tańca (można wymienić kilka, jeśli nie macie - napiszcie "nie wiem"):',
+            value: 'Ed Sheeran – Perfect; John Legend – All of Me',
+          },
+          { label: CONSENT, value: 'TAK' },
+        ],
+      }),
+    ]);
+
+    expect((await clientsOf(firm.orgId))[0]).toMatchObject({
+      display_name: 'Kasia Testowa',
+      email,
+      phone: '600 111 222, 600 333 444',
+      target_date: '2027-06-19',
+      song: 'Ed Sheeran – Perfect; John Legend – All of Me',
+    });
+    const answers = (await entriesOf(firm.orgId))[0]?.answers as { label: string; value: string }[];
+    expect(answers.map((a) => a.label)).toContain('Miejsce Waszego wesela (nazwa + miejscowość):');
+    expect(answers.at(-1)).toEqual({ label: 'Zgoda na regulamin i przetwarzanie danych', value: 'TAK' });
+  });
+
+  it('propozycja utworu „nie wiem” nie zostaje piosenką pary, ale zostaje w odpowiedziach', async () => {
+    const firm = await createFirm();
+    await importFormEntries(db, firm.orgId, [
+      entry({ answers: [{ label: 'Wasze propozycje utworów do pierwszego tańca (…)', value: 'nie wiem' }] }),
+    ]);
+
+    expect((await clientsOf(firm.orgId))[0]?.song).toBeNull();
+    expect((await entriesOf(firm.orgId))[0]?.answers).toEqual([{ label: 'Wasze propozycje utworów do pierwszego tańca (…)', value: 'nie wiem' }]);
+  });
+
+  it('zgłoszenie na warsztaty z drugą osobą zakłada parę z obojgiem, a powtórzona zgoda trafia do karty raz', async () => {
+    const firm = await createFirm();
+    await importFormEntries(db, firm.orgId, [
+      entry({
+        form: 'Warsztaty',
+        firstName: 'Anna Kowalska',
+        lastName: null,
+        answers: [
+          { label: 'Nazwisko', value: 'Kowalska' },
+          { label: 'Imię i nazwisko drugiej osoby:', value: 'Piotr' },
+          { label: 'Nazwisko (2)', value: 'Nowak' },
+          { label: 'Rok ślubu:', value: '2027' },
+          { label: CONSENT, value: 'TRUE' },
+          { label: CONSENT, value: 'TRUE' },
+        ],
+      }),
+    ]);
+
+    expect((await clientsOf(firm.orgId))[0]).toMatchObject({ display_name: 'Anna Kowalska i Piotr Nowak', target_date: null });
+    const answers = (await entriesOf(firm.orgId))[0]?.answers as { label: string; value: string }[];
+    expect(answers.filter((a) => a.label === 'Zgoda na regulamin i przetwarzanie danych')).toHaveLength(1);
+  });
+
+  it('gdy druga osoba ma już nazwisko w jednym polu, nazwiska nie dopisujemy drugi raz', () => {
+    const entryWithFullPartner = cleanEntry({
+      id: 'w1',
+      form: 'Warsztaty',
+      firstName: 'Anna Kowalska',
+      answers: [
+        { label: 'Imię i nazwisko drugiej osoby:', value: 'Piotr Nowak' },
+        { label: 'Nazwisko (2)', value: 'Nowak' },
+      ],
+    });
+    expect(entryWithFullPartner.name).toBe('Anna Kowalska i Piotr Nowak');
   });
 });
 
