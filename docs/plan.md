@@ -146,12 +146,12 @@ Zgłoszone 13.11.2026.
 - [ ] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
 - [ ] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
 
-### Etap 8. Kalendarz pary bez dziur: w trakcie
+### Etap 8. Kalendarz pary bez dziur: gotowe (PR #14)
 
 Zgłoszone 24.11.2026.
 
 - [x] W kalendarzu pary zajęte terminy innych par widać jako szare pola „zajęte” (bez nazwisk), żeby grafik nie wyglądał jak ser szwajcarski.
-- [ ] Commit i PR.
+- [x] Commit i PR.
 
 ### Etap 9. Karta pary: gotowe (PR #12)
 
