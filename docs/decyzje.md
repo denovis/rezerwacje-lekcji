@@ -1,6 +1,6 @@
 # Decyzje projektu
 
-Wersja 0.12 z 29.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
+Wersja 0.13 z 29.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
 
 ## 1. Produkt
 
@@ -185,6 +185,16 @@ Nowa para zapisuje się sama na stronie zapisów szkoły: `/zapisy/<adres szkoł
 - **Osoba z rolą w szkole** (właściciel, administrator, instruktor) nie zapisuje się jako para; profil klienta może jej założyć szkoła. Strona zapisów mówi jej to i pozwala się wylogować, żeby sprawdzić zapis innym adresem.
 - **Każda szkoła ma stronę zapisów** (bez wyłącznika). Strona jest dostępna tylko pod adresem, który szkoła sama komuś poda. Wyłącznik zapisów w ustawieniach jest w planie na później.
 - Zapis trafia do dziennika (`audit_log`, `client.registered`), a szkoła dostaje o nowej parze maila (etap 5b).
+
+### Wiadomość do pary (etap 7)
+
+Szkoła (właściciel, admin) pisze do pary z karty pary: zakładka „Napisz” w okienku pary (albo „Napisz do pary ›” w karcie), z przełącznikiem „Mail / SMS”. Zasady pilnuje `src/lib/messages.ts`, a SMS-y wysyła `src/lib/sms.ts` przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile).
+
+- **Mail** idzie na adres pary (z profilu, a bez niego z konta), z tematem (domyślnie „Wiadomość od: <nazwa szkoły>”). Odpowiedź pary trafia na adres osoby, która pisała (Reply-To).
+- **SMS** idzie na numer pary zamieniony na format z kierunkowym (np. „600 100 200” → +48600100200; z kilku numerów pierwszy), najwyżej 300 znaków. Licznik pokazuje, ile SMS-ów to zajmie: z polskimi literami 70 znaków na SMS (67 na część dłuższego), bez nich 160 (153).
+- **Bez konta Brevo** (`BREVO_API_KEY` i nadawca `SMS_SENDER`, 3–11 liter i cyfr) SMS-y są wyłączone: przełącznik zostaje, ale wysyłka SMS ma dopisek, że zadziała po założeniu konta. Płatne SMS-y kupuje właściciel w panelu Brevo.
+- **Historia:** każda wiadomość trafia do `client_messages` przed wysyłką i dostaje „wysłano” albo „nie wysłano” z błędem (np. brak środków w Brevo). W zakładce „Napisz” widać wszystkie wiadomości do pary: kanał, kiedy, do kogo, od kogo, temat, treść i błąd. Nic nie kasujemy.
+- Bez adresu albo poprawnego numeru pary wysyłka kończy się odmową z podpowiedzią, żeby dopisać dane w zakładce „Dane”.
 
 ### Karta pary i zgłoszenia z formularzy (etap 9)
 

@@ -138,13 +138,15 @@ Zgłoszone 11.11.2026 (wtedy na później), przeniesione do etapów 13.11.2026 n
 - [x] Commit i PR.
 - Limit przełożeń zostaje na później.
 
-### Etap 7. Wiadomość do pary: zaplanowane
+### Etap 7. Wiadomość do pary: w trakcie
 
 Zgłoszone 13.11.2026.
 
-- [ ] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
-- [ ] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
-- [ ] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
+- [x] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
+- [x] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
+- [x] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
+- [ ] Commit i PR.
+- Do sprawdzenia przy wdrożeniu: pierwszy prawdziwy SMS przez Brevo (konto i kupione SMS-y zakłada właściciel).
 
 ### Etap 8. Kalendarz pary bez dziur: zaplanowane
 

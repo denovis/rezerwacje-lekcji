@@ -35,6 +35,10 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type MemberRole = "admin" | "instructor" | "owner";
 
+export type MessageChannel = "email" | "sms";
+
+export type MessageStatus = "failed" | "sending" | "sent";
+
 export type PaymentMethod = "cash" | "stripe";
 
 export type PaymentStatus = "expired" | "failed" | "paid" | "pending" | "refunded";
@@ -150,6 +154,21 @@ export interface ClientFormEntries {
   source: string;
   submittedAt: Timestamp | null;
   updatedAt: Generated<Timestamp>;
+}
+
+export interface ClientMessages {
+  body: string;
+  channel: MessageChannel;
+  clientId: string;
+  createdAt: Generated<Timestamp>;
+  error: string | null;
+  id: Generated<string>;
+  organizationId: string;
+  recipient: string;
+  sentAt: Timestamp | null;
+  sentBy: string;
+  status: Generated<MessageStatus>;
+  subject: string | null;
 }
 
 export interface Clients {
@@ -298,6 +317,7 @@ export interface DB {
   bookings: Bookings;
   clientBalances: ClientBalances;
   clientFormEntries: ClientFormEntries;
+  clientMessages: ClientMessages;
   clients: Clients;
   creditEntries: CreditEntries;
   emailNotifications: EmailNotifications;

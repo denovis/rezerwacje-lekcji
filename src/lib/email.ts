@@ -8,6 +8,8 @@ export interface Email {
   to: string;
   subject: string;
   text: string;
+  /** Adres, na który trafi odpowiedź (np. szkoła przy wiadomości do pary). */
+  replyTo?: string;
 }
 
 export type SendEmail = (email: Email) => Promise<void>;

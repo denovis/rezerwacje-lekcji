@@ -42,6 +42,13 @@ describe('Ustawienia aplikacji', () => {
     expect(readConfig({ ...valid, IMPORT_TOKEN: 'k'.repeat(24) }).importToken).toBe('k'.repeat(24));
   });
 
+  it('bez klucza Brevo SMS-y są wyłączone, a z kluczem potrzebny jest poprawny nadawca SMS', () => {
+    expect(readConfig(valid)).toMatchObject({ brevoApiKey: undefined, smsSender: undefined });
+    expect(() => readConfig({ ...valid, BREVO_API_KEY: 'xkeysib-test' })).toThrow('SMS_SENDER');
+    expect(() => readConfig({ ...valid, BREVO_API_KEY: 'xkeysib-test', SMS_SENDER: 'Zakręceni' })).toThrow('od 3 do 11 liter i cyfr');
+    expect(readConfig({ ...valid, BREVO_API_KEY: 'xkeysib-test', SMS_SENDER: 'Zakreceni' })).toMatchObject({ smsSender: 'Zakreceni' });
+  });
+
   it('aplikacja nie wystartuje bez klucza logowania albo z kluczem krótszym niż 32 znaki', () => {
     expect(() => readConfig({ ...valid, BETTER_AUTH_SECRET: undefined })).toThrow('BETTER_AUTH_SECRET');
     expect(() => readConfig({ ...valid, BETTER_AUTH_SECRET: 'za-krotki' })).toThrow('co najmniej 32 znaki');
