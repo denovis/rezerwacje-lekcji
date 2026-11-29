@@ -18,7 +18,7 @@ import {
 } from '../../../lib/clients';
 import type { ClientStatus } from '../../../lib/db-types';
 import { findMyFirm } from '../../../lib/firms';
-import { clientMessages, MessageError, sendClientMessage, type MessageHistoryItem } from '../../../lib/messages';
+import { clientMessages, MessageError, sendClientEmail, type MessageHistoryItem } from '../../../lib/messages';
 import { PaymentError, recordCashPayment } from '../../../lib/payments';
 import { server } from '../../../lib/server';
 import { requireUser } from '../../../lib/session';
@@ -179,27 +179,25 @@ export async function cashPaymentAction(input: CashPayload): Promise<ClientResul
 export interface MessagePayload {
   slug: string;
   clientId: string;
-  channel: 'email' | 'sms';
   subject: string;
   body: string;
 }
 
-/** Wiadomość do pary mailem albo SMS-em; po wysyłce zwraca, dokąd poszła, albo błąd wysyłki. */
+/** Mail do pary; po wysyłce zwraca, dokąd poszedł, albo błąd wysyłki. SMS-y wysyła telefon, nie aplikacja. */
 export async function sendMessageAction(
   input: MessagePayload,
 ): Promise<{ ok: true; recipient: string } | { ok: false; error: string }> {
   const ctx = await firmContext(text(input?.slug));
   if (!ctx) return { ok: false, error: new MessageError('not_allowed').message };
   try {
-    const { sendEmail, sendSms, db } = server();
-    const sent = await sendClientMessage(db, ctx, { sendEmail, sendSms }, {
+    const { sendEmail, db } = server();
+    const sent = await sendClientEmail(db, ctx, sendEmail, {
       clientId: uuid(input.clientId),
-      channel: input.channel === 'sms' ? 'sms' : 'email',
       subject: text(input.subject),
       body: typeof input.body === 'string' ? input.body : '',
     });
     if (sent.status === 'failed') {
-      return { ok: false, error: `Nie udało się wysłać (${sent.error}). Wiadomość jest w historii; spróbuj ponownie za chwilę.` };
+      return { ok: false, error: `Nie udało się wysłać (${sent.error}). Mail jest w historii; spróbuj ponownie za chwilę.` };
     }
     return { ok: true, recipient: sent.recipient };
   } catch (err) {

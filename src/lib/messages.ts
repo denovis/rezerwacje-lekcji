@@ -1,32 +1,26 @@
-// Wiadomość do pary (etap 7): szkoła pisze do pary z karty pary, mailem albo SMS-em (Brevo).
+// Wiadomość do pary (etap 7): szkoła pisze do pary z karty pary.
 //
 // Zasady (docs/decyzje.md, „Wiadomość do pary”):
 //  * Pisze tylko szkoła (właściciel, admin), do pary swojej szkoły.
-//  * Mail idzie na adres pary (z profilu, a bez niego z konta), z tematem; odpowiedź pary trafia na adres osoby,
-//    która pisze (Reply-To).
-//  * SMS idzie na numer pary w formacie z kierunkowym (np. +48600100200; z kilku numerów pierwszy), najwyżej
-//    MAX_SMS_LENGTH znaków. Bez konta Brevo (BREVO_API_KEY) SMS-y są wyłączone.
-//  * Każda wiadomość trafia do historii pary przed wysyłką (status 'sending'), a po niej dostaje 'sent' albo
-//    'failed' z błędem. Nic nie kasujemy.
+//  * Mail wysyła aplikacja na adres pary (z profilu, a bez niego z konta), z tematem; odpowiedź pary trafia na adres
+//    osoby, która pisze (Reply-To).
+//  * SMS idzie z telefonu osoby, która pisze (decyzja 29.11.2026, bez płatnej bramki): aplikacja tylko otwiera
+//    aplikację Wiadomości z numerem pary (src/lib/sms.ts), więc SMS-ów tu nie wysyłamy ani nie zapisujemy.
+//  * Każdy mail trafia do historii pary przed wysyłką (status 'sending'), a po niej dostaje 'sent' albo 'failed'
+//    z błędem. Nic nie kasujemy.
 import { actorOf, type FirmContext } from './bookings';
 import { withTenant, type Database } from './db';
 import type { MessageChannel } from './db-types';
 import type { SendEmail } from './email';
 import { formatDate, formatTime } from './format';
 import { localDateOf } from './local-time';
-import { smsPhone, type SendSms } from './sms';
 
 const MESSAGES = {
   not_allowed: 'Wiadomości do par wysyła tylko właściciel albo administrator szkoły.',
   client_not_found: 'Nie znaleziono pary.',
-  invalid_request: 'Nieprawidłowe dane formularza. Odśwież stronę i spróbuj ponownie.',
-  no_email: 'Para nie ma adresu e-mail. Dopisz go w zakładce „Dane” albo wyślij SMS.',
-  no_phone: 'Para nie ma numeru telefonu. Dopisz go w zakładce „Dane” albo wyślij maila.',
-  invalid_phone: 'Numer pary nie wygląda na numer komórki (np. 600 100 200 albo +48 600 100 200). Popraw go w zakładce „Dane”.',
-  sms_disabled: 'SMS-y nie są jeszcze włączone: potrzebne jest konto Brevo z kupionymi SMS-ami. Na razie wyślij maila.',
+  no_email: 'Para nie ma adresu e-mail. Dopisz go w zakładce „Dane” albo napisz SMS z telefonu.',
   empty_body: 'Napisz treść wiadomości.',
   email_too_long: 'Mail może mieć najwyżej 5000 znaków.',
-  sms_too_long: 'SMS może mieć najwyżej 300 znaków.',
   empty_subject: 'Wpisz temat maila.',
   subject_too_long: 'Temat może mieć najwyżej 200 znaków.',
 } as const;
@@ -42,51 +36,39 @@ export class MessageError extends Error {
 }
 
 export const MAX_EMAIL_LENGTH = 5000;
-export const MAX_SMS_LENGTH = 300;
 
-export interface MessageDeps {
-  sendEmail: SendEmail;
-  /** Null: SMS-y wyłączone (brak konta Brevo). */
-  sendSms: SendSms | null;
-}
-
-export interface MessageInput {
+export interface EmailMessageInput {
   clientId: string;
-  channel: MessageChannel;
-  /** Temat maila (przy SMS-ie pomijany). */
-  subject?: string | null;
+  subject: string;
   body: string;
 }
 
 export interface SentMessage {
   id: string;
   status: 'sent' | 'failed';
-  /** Adres albo numer, na który poszła wiadomość. */
+  /** Adres, na który poszedł mail. */
   recipient: string;
-  /** Błąd wysyłki (np. odmowa Brevo), gdy status = 'failed'. */
+  /** Błąd wysyłki (np. serwer poczty nie odpowiada), gdy status = 'failed'. */
   error: string | null;
 }
 
 /**
- * Wysyła wiadomość do pary i zapisuje ją w historii. Odmowy zgodne z zasadami rzucają MessageError;
- * błąd samej wysyłki (SMTP, Brevo) nie rzuca: wiadomość zostaje w historii jako 'failed' z błędem.
+ * Wysyła maila do pary i zapisuje go w historii. Odmowy zgodne z zasadami rzucają MessageError;
+ * błąd samej wysyłki (SMTP) nie rzuca: mail zostaje w historii jako 'failed' z błędem.
  */
-export async function sendClientMessage(
+export async function sendClientEmail(
   db: Database,
   ctx: FirmContext,
-  deps: MessageDeps,
-  input: MessageInput,
+  sendEmail: SendEmail,
+  input: EmailMessageInput,
   now: Date = new Date(),
 ): Promise<SentMessage> {
-  if (input.channel !== 'email' && input.channel !== 'sms') throw new MessageError('invalid_request');
   const body = (input.body ?? '').trim();
   if (!body) throw new MessageError('empty_body');
-  if (input.channel === 'email' && body.length > MAX_EMAIL_LENGTH) throw new MessageError('email_too_long');
-  if (input.channel === 'sms' && body.length > MAX_SMS_LENGTH) throw new MessageError('sms_too_long');
-  const subject = input.channel === 'email' ? (input.subject ?? '').trim() : null;
-  if (input.channel === 'email' && !subject) throw new MessageError('empty_subject');
-  if (subject && subject.length > 200) throw new MessageError('subject_too_long');
-  if (input.channel === 'sms' && !deps.sendSms) throw new MessageError('sms_disabled');
+  if (body.length > MAX_EMAIL_LENGTH) throw new MessageError('email_too_long');
+  const subject = (input.subject ?? '').trim();
+  if (!subject) throw new MessageError('empty_subject');
+  if (subject.length > 200) throw new MessageError('subject_too_long');
 
   const prepared = await withTenant(db, ctx, async (tx) => {
     const actor = await actorOf(tx, ctx);
@@ -94,47 +76,33 @@ export async function sendClientMessage(
     const client = await tx
       .selectFrom('clients as c')
       .leftJoin('users as u', 'u.id', 'c.userId')
-      .select((eb) => ['c.id', 'c.phone', eb.fn.coalesce('c.email', 'u.email').as('email')])
+      .select((eb) => ['c.id', eb.fn.coalesce('c.email', 'u.email').as('email')])
       .where('c.organizationId', '=', ctx.organizationId)
       .where('c.id', '=', input.clientId)
       .executeTakeFirst();
     if (!client) throw new MessageError('client_not_found');
-
-    let recipient: string;
-    if (input.channel === 'email') {
-      if (!client.email) throw new MessageError('no_email');
-      recipient = client.email;
-    } else {
-      if (!client.phone) throw new MessageError('no_phone');
-      const phone = smsPhone(client.phone);
-      if (!phone) throw new MessageError('invalid_phone');
-      recipient = phone;
-    }
+    if (!client.email) throw new MessageError('no_email');
     const sender = await tx.selectFrom('users').select('email').where('id', '=', ctx.userId).executeTakeFirst();
     const row = await tx
       .insertInto('clientMessages')
       .values({
         organizationId: ctx.organizationId,
         clientId: client.id,
-        channel: input.channel,
-        recipient,
+        channel: 'email',
+        recipient: client.email,
         subject,
         body,
         sentBy: ctx.userId,
       })
       .returning('id')
       .executeTakeFirstOrThrow();
-    return { id: row.id, recipient, replyTo: sender?.email ?? undefined };
+    return { id: row.id, recipient: client.email, replyTo: sender?.email ?? undefined };
   });
 
   // Wysyłka poza transakcją bazy; wynik zapisujemy zaraz po niej.
   let error: string | null = null;
   try {
-    if (input.channel === 'email') {
-      await deps.sendEmail({ to: prepared.recipient, subject: subject!, text: body, replyTo: prepared.replyTo });
-    } else {
-      await deps.sendSms!({ to: prepared.recipient, text: body });
-    }
+    await sendEmail({ to: prepared.recipient, subject, text: body, replyTo: prepared.replyTo });
   } catch (err) {
     error = (err instanceof Error ? err.message : String(err)).slice(0, 500) || 'Nieznany błąd';
   }

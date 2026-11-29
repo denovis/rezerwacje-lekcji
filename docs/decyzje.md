@@ -188,13 +188,16 @@ Nowa para zapisuje się sama na stronie zapisów szkoły: `/zapisy/<adres szkoł
 
 ### Wiadomość do pary (etap 7)
 
-Szkoła (właściciel, admin) pisze do pary z karty pary: zakładka „Napisz” w okienku pary (albo „Napisz do pary ›” w karcie), z przełącznikiem „Mail / SMS”. Zasady pilnuje `src/lib/messages.ts`, a SMS-y wysyła `src/lib/sms.ts` przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile).
+Szkoła (właściciel, admin) pisze do pary z karty pary: zakładka „Napisz” w okienku pary (albo „Napisz do pary ›” w karcie), z przełącznikiem „Mail / SMS”. Zasady maili pilnuje `src/lib/messages.ts`, a numer do SMS-a przygotowuje `src/lib/sms.ts`.
 
-- **Mail** idzie na adres pary (z profilu, a bez niego z konta), z tematem (domyślnie „Wiadomość od: <nazwa szkoły>”). Odpowiedź pary trafia na adres osoby, która pisała (Reply-To).
-- **SMS** idzie na numer pary zamieniony na format z kierunkowym (np. „600 100 200” → +48600100200; z kilku numerów pierwszy), najwyżej 300 znaków. Licznik pokazuje, ile SMS-ów to zajmie: z polskimi literami 70 znaków na SMS (67 na część dłuższego), bez nich 160 (153).
-- **Bez konta Brevo** (`BREVO_API_KEY` i nadawca `SMS_SENDER`, 3–11 liter i cyfr) SMS-y są wyłączone: przełącznik zostaje, ale wysyłka SMS ma dopisek, że zadziała po założeniu konta. Płatne SMS-y kupuje właściciel w panelu Brevo.
-- **Historia:** każda wiadomość trafia do `client_messages` przed wysyłką i dostaje „wysłano” albo „nie wysłano” z błędem (np. brak środków w Brevo). W zakładce „Napisz” widać wszystkie wiadomości do pary: kanał, kiedy, do kogo, od kogo, temat, treść i błąd. Nic nie kasujemy.
-- Bez adresu albo poprawnego numeru pary wysyłka kończy się odmową z podpowiedzią, żeby dopisać dane w zakładce „Dane”.
+- **Mail** wysyła aplikacja na adres pary (z profilu, a bez niego z konta), z tematem (domyślnie „Wiadomość od: <nazwa szkoły>”). Odpowiedź pary trafia na adres osoby, która pisała (Reply-To). Do 5000 znaków.
+- **SMS idzie z telefonu osoby, która pisze, bez płatnej bramki** (decyzja 29.11.2026; zastępuje SMS-y przez Brevo z 13.11.2026). Przycisk „Napisz SMS w telefonie” otwiera aplikację Wiadomości z numerem pary, a jeśli w aplikacji wpisano treść, także z treścią. SMS wychodzi z numeru właścicielki albo instruktora i zostaje w historii telefonu, nie w aplikacji.
+  - Numer pary zamieniamy na format z kierunkowym (np. „600 100 200” → +48600100200; z kilku numerów pierwszy).
+  - iPhone i Android zapisują treść w linku SMS trochę inaczej (`sms:numer&body=…` i `sms:numer?body=…`); aplikacja wybiera właściwy zapis.
+  - Na komputerze link otworzy aplikację do SMS-ów, jeśli jest; wygodnie działa na telefonie.
+- **Historia maili:** każdy mail trafia do `client_messages` przed wysyłką i dostaje „wysłano” albo „nie wysłano” z błędem. W zakładce „Napisz” widać wszystkie maile do pary: kiedy, do kogo, od kogo, temat, treść i błąd. Nic nie kasujemy. (Kolumna `channel` zna też „sms”, ale aplikacja nie zapisuje SMS-ów, bo wysyła je telefon.)
+- Bez adresu albo poprawnego numeru pary przycisk jest wyłączony z podpowiedzią, żeby dopisać dane w zakładce „Dane”.
+- Automatyczne SMS-y (np. przypomnienia) wymagałyby płatnej bramki; są na później.
 
 ### Karta pary i zgłoszenia z formularzy (etap 9)
 

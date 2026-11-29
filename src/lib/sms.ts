@@ -1,47 +1,7 @@
-// SMS-y przez Brevo (etap 7, decyzja 13.11.2026: ten sam dostawca co maile; płatne SMS-y kupuje właściciel).
-// Kod zna Brevo tylko przez ten plik. Bez klucza BREVO_API_KEY SMS-y są wyłączone (zostaje mail).
-// API: POST https://api.brevo.com/v3/transactionalSMS/send, nagłówek api-key, numer z kierunkowym kraju.
-
-export interface Sms {
-  /** Numer z kierunkowym, np. +48600100200. */
-  to: string;
-  text: string;
-}
-
-export type SendSms = (sms: Sms) => Promise<void>;
-
-export const BREVO_SMS_URL = 'https://api.brevo.com/v3/transactionalSMS/send';
-
-/** Nadawca SMS-a w Brevo: 3–11 liter i cyfr, np. „Zakreceni”. */
-export const SMS_SENDER = /^[A-Za-z0-9]{3,11}$/;
-
-/** Wysyłka SMS-ów przez Brevo. Odpowiedź inna niż 2xx kończy się błędem z komunikatem Brevo. */
-export function brevoSms(apiKey: string, sender: string, fetchImpl: typeof fetch = fetch): SendSms {
-  return async ({ to, text }) => {
-    const response = await fetchImpl(BREVO_SMS_URL, {
-      method: 'POST',
-      headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
-        sender,
-        recipient: to.replace(/^\+/, ''),
-        content: text,
-        type: 'transactional',
-        // Polskie litery (ą, ę, ż…) wymagają kodowania Unicode; SMS ma wtedy do 70 znaków.
-        unicodeEnabled: true,
-      }),
-    });
-    if (!response.ok) {
-      let detail = '';
-      try {
-        const body = (await response.json()) as { message?: unknown };
-        if (typeof body.message === 'string') detail = body.message;
-      } catch {
-        // bez treści
-      }
-      throw new Error(`Brevo odrzuciło SMS (${response.status})${detail ? `: ${detail}` : ''}`);
-    }
-  };
-}
+// SMS do pary z telefonu osoby, która pisze (etap 7, decyzja 29.11.2026: bez płatnej bramki SMS).
+// Aplikacja nie wysyła SMS-ów: przygotowuje numer pary i link „sms:”, który otwiera aplikację Wiadomości
+// z numerem (i treścią). SMS wychodzi z numeru właścicielki albo instruktora i zostaje w jego telefonie.
+// Bez kodu serwera: z tego pliku korzysta też komponent przeglądarki.
 
 /**
  * Numer do SMS-a z tego, co wpisano przy parze: „600 100 200”, „+48 600-100-200”, „0048 600 100 200”.
@@ -56,10 +16,16 @@ export function smsPhone(input: string | null | undefined): string | null {
   return /^\+\d{8,15}$/.test(digits) ? digits : null;
 }
 
-/** Ile SMS-ów zajmie tekst (z polskimi literami: 70 znaków albo 67 na część; bez nich: 160 albo 153). */
-export function smsParts(text: string): number {
-  if (!text) return 0;
-  const unicode = /[^\x20-\x7E\n\r]/.test(text);
-  const [single, part] = unicode ? [70, 67] : [160, 153];
-  return text.length <= single ? 1 : Math.ceil(text.length / part);
+/**
+ * Link otwierający aplikację Wiadomości z numerem i (opcjonalnie) treścią.
+ * iPhone oczekuje „sms:numer&body=…”, a Android i inne „sms:numer?body=…”.
+ */
+export function smsHref(phone: string, body: string | null | undefined, ios: boolean): string {
+  const text = (body ?? '').trim();
+  return text ? `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(text)}` : `sms:${phone}`;
+}
+
+/** Czy przeglądarka działa na iPhonie albo iPadzie (iPad z iPadOS przedstawia się jak Mac z ekranem dotykowym). */
+export function isAppleMobile(userAgent: string, maxTouchPoints: number): boolean {
+  return /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
 }

@@ -17,10 +17,6 @@ export interface AppConfig {
   stripeWebhookSecret: string | undefined;
   /** Klucz, którym skrypt arkusza szkoły przesyła zgłoszenia z formularzy; bez niego import jest wyłączony. */
   importToken: string | undefined;
-  /** Klucz API Brevo do SMS-ów; bez niego SMS-y są wyłączone (wiadomości do par idą tylko mailem). */
-  brevoApiKey: string | undefined;
-  /** Nadawca SMS-ów (3–11 liter i cyfr), np. Zakreceni. */
-  smsSender: string | undefined;
 }
 
 export function readConfig(env: Record<string, string | undefined> = process.env): AppConfig {
@@ -60,13 +56,6 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     throw new Error('IMPORT_TOKEN musi mieć co najmniej 24 znaki (losowy ciąg, np. z: openssl rand -base64 24).');
   }
 
-  const brevoApiKey = env.BREVO_API_KEY || undefined;
-  const smsSender = env.SMS_SENDER || undefined;
-  if (brevoApiKey && !smsSender) throw new Error('Do SMS-ów przez Brevo potrzebny jest też SMS_SENDER (nadawca, np. Zakreceni).');
-  if (smsSender && !/^[A-Za-z0-9]{3,11}$/.test(smsSender)) {
-    throw new Error('SMS_SENDER: od 3 do 11 liter i cyfr, bez spacji i polskich znaków (np. Zakreceni).');
-  }
-
   return {
     appDatabaseUrl,
     baseUrl,
@@ -76,7 +65,5 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     stripeSecretKey,
     stripeWebhookSecret,
     importToken,
-    brevoApiKey,
-    smsSender,
   };
 }

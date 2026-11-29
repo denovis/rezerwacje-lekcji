@@ -1417,3 +1417,16 @@ textarea {
     border-radius: 8px;
   }
 }
+
+/* Link wyglądający jak przycisk, np. „Napisz SMS w telefonie” (otwiera aplikację Wiadomości). */
+a.button-link {
+  display: inline-block;
+  font: inherit;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  text-align: center;
+  text-decoration: none;
+}

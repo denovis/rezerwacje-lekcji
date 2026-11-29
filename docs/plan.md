@@ -143,10 +143,9 @@ Zgłoszone 11.11.2026 (wtedy na później), przeniesione do etapów 13.11.2026 n
 Zgłoszone 13.11.2026.
 
 - [x] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
-- [x] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
-- [x] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
+- [x] Historia wysłanych maili przy parze (kto, kiedy, do kogo, treść).
+- [x] SMS z telefonu właścicielki albo instruktora, bez płatnej bramki (decyzja 29.11.2026, zamiast SMS-ów przez Brevo z 13.11.2026): „SMS” otwiera aplikację Wiadomości z numerem pary (i treścią, jeśli wpisana w aplikacji). SMS wychodzi z numeru osoby, która pisze, i zostaje w jej telefonie.
 - [ ] Commit i PR.
-- Do sprawdzenia przy wdrożeniu: pierwszy prawdziwy SMS przez Brevo (konto i kupione SMS-y zakłada właściciel).
 
 ### Etap 8. Kalendarz pary bez dziur: zaplanowane
 
@@ -170,7 +169,8 @@ Zgłoszone 24.11.2026.
 - Lista rezerwowa i otwieranie grafiku partiami.
 - Limit przełożeń na pakiet, ostrzeżenia po późnych odwołaniach, automatyczna utrata statusu zaufanego, potwierdzanie lekcji.
 - Ważność pakietów.
-- Automatyczne SMS-y (np. przypomnienia SMS-em; ręczna wiadomość do pary to etap 7), synchronizacja z Google Calendar, vouchery, eksport do Excela albo na endpoint.
+- Automatyczne SMS-y (np. przypomnienia SMS-em) wymagają płatnej bramki SMS; właściciel na razie nie chce za nią płacić (29.11.2026). Ręczny SMS do pary idzie z telefonu (etap 7).
+- Synchronizacja z Google Calendar, vouchery, eksport do Excela albo na endpoint.
 - Nadpisywanie reguł grafiku dla instruktora albo usługi.
 - Dostęp do panelu (zauważone w etapie 3b): dodawanie administratorów i odbieranie roli. Wyłączony instruktor albo instruktor bez adresu e-mail zachowuje rolę w firmie, ale nie widzi już żadnych lekcji.
 - Klienci (zauważone w etapie 3c): dodanie nowej pary prosto z okienka „Nowa lekcja” w kalendarzu; oznaczanie nieobecności przez instruktora na jego lekcjach; ukrywanie par, które skończyły kurs (tabela `clients` nie ma jeszcze flagi `active`).

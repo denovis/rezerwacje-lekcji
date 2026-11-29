@@ -7,7 +7,7 @@ import { useEffect, useState, useTransition, type FormEvent } from 'react';
 import type { ClientHistory, ClientSummary, ClientsOverview, FormEntry } from '../../../../lib/clients';
 import type { ClientStatus } from '../../../../lib/db-types';
 import type { MessageHistoryItem } from '../../../../lib/messages';
-import { smsParts } from '../../../../lib/sms';
+import { isAppleMobile, smsHref, smsPhone } from '../../../../lib/sms';
 import { CLIENT_STATUS_LABELS, formatDate, formatMoney, formatMoneyInput, lessonsLabel, parseMoney } from '../../../../lib/format';
 import {
   adjustBalanceAction,
@@ -79,7 +79,6 @@ export function ClientsView({
   openClientId,
   signUpUrl,
   firmName,
-  smsEnabled,
 }: {
   overview: ClientsOverview;
   debtorIds: string[];
@@ -89,8 +88,6 @@ export function ClientsView({
   signUpUrl: string;
   /** Nazwa szkoły (domyślny temat maila do pary). */
   firmName: string;
-  /** Szkoła ma konto Brevo do SMS-ów (etap 7). */
-  smsEnabled: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
@@ -198,7 +195,6 @@ export function ClientsView({
           defaultLimit={overview.defaultTrustedCreditLimit}
           pricing={overview}
           firmName={firmName}
-          smsEnabled={smsEnabled}
           onClose={close}
           onDone={done}
         />
@@ -248,7 +244,6 @@ function ClientDialog({
   defaultLimit,
   pricing,
   firmName,
-  smsEnabled,
   onClose,
   onDone,
 }: {
@@ -257,7 +252,6 @@ function ClientDialog({
   defaultLimit: number;
   pricing: Pricing;
   firmName: string;
-  smsEnabled: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -283,7 +277,7 @@ function ClientDialog({
       {tab === 'card' ? (
         <ClientCard slug={slug} client={client} onEdit={() => setTab('details')} onWrite={() => setTab('message')} />
       ) : tab === 'message' ? (
-        <MessageTab slug={slug} client={client} firmName={firmName} smsEnabled={smsEnabled} />
+        <MessageTab slug={slug} client={client} firmName={firmName} />
       ) : tab === 'history' ? (
         <HistoryList slug={slug} clientId={client.id} />
       ) : tab === 'cash' ? (
@@ -451,27 +445,20 @@ function ClientCard({
 }
 
 /**
- * Wiadomość do pary (etap 7): przełącznik Mail / SMS, treść i historia wysłanych wiadomości.
- * Wynik wysyłki widać pod przyciskiem (okienko zostaje otwarte, żeby było widać historię).
+ * Wiadomość do pary (etap 7): przełącznik Mail / SMS.
+ *  * Mail wysyła aplikacja (z historią wysłanych maili poniżej).
+ *  * SMS idzie z telefonu osoby, która pisze (decyzja 29.11.2026, bez płatnej bramki): przycisk otwiera aplikację
+ *    Wiadomości z numerem pary i treścią wpisaną tutaj (treść jest opcjonalna, można ją napisać w telefonie).
  */
-function MessageTab({
-  slug,
-  client,
-  firmName,
-  smsEnabled,
-}: {
-  slug: string;
-  client: ClientSummary;
-  firmName: string;
-  smsEnabled: boolean;
-}) {
-  const canEmail = Boolean(client.email);
-  const canSms = smsEnabled && Boolean(client.phone);
-  const [channel, setChannel] = useState<'email' | 'sms'>(!canEmail && canSms ? 'sms' : 'email');
+function MessageTab({ slug, client, firmName }: { slug: string; client: ClientSummary; firmName: string }) {
+  const email = client.email;
+  const phone = smsPhone(client.phone);
+  const [channel, setChannel] = useState<'email' | 'sms'>(!email && phone ? 'sms' : 'email');
   const [subject, setSubject] = useState(`Wiadomość od: ${firmName}`);
   const [body, setBody] = useState('');
   const [result, setResult] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [history, setHistory] = useState<MessageHistoryItem[] | null>(null);
+  const [ios, setIos] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const load = async () => {
@@ -480,28 +467,18 @@ function MessageTab({
   };
   useEffect(() => {
     void load();
-  }, [slug, client.id]); // historia tej pary: wczytujemy przy otwarciu i po każdej wysyłce
-
-  const blocked =
-    channel === 'email'
-      ? canEmail
-        ? null
-        : 'Para nie ma adresu e-mail. Dopisz go w zakładce „Dane” albo wyślij SMS.'
-      : !smsEnabled
-        ? 'SMS-y zadziałają po założeniu konta Brevo i kupieniu SMS-ów (przy wdrożeniu). Na razie wyślij maila.'
-        : !client.phone
-          ? 'Para nie ma numeru telefonu. Dopisz go w zakładce „Dane” albo wyślij maila.'
-          : null;
-  const limit = channel === 'sms' ? 300 : 5000;
+    // iPhone zapisuje treść w linku SMS inaczej niż Android.
+    setIos(isAppleMobile(navigator.userAgent, navigator.maxTouchPoints));
+  }, [slug, client.id]); // historia tej pary: wczytujemy przy otwarciu i po każdym mailu
 
   const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setResult(null);
     startTransition(async () => {
-      const sent = await sendMessageAction({ slug, clientId: client.id, channel, subject, body });
+      const sent = await sendMessageAction({ slug, clientId: client.id, subject, body });
       if (sent.ok) {
         setBody('');
-        setResult({ kind: 'ok', text: `Wysłano ${channel === 'sms' ? 'SMS' : 'maila'} na ${sent.recipient}.` });
+        setResult({ kind: 'ok', text: `Wysłano maila na ${sent.recipient}.` });
       } else {
         setResult({ kind: 'error', text: sent.error });
       }
@@ -511,70 +488,85 @@ function MessageTab({
 
   return (
     <div className="message-tab">
-      <form onSubmit={send}>
-        <div className="segmented message-channel" role="tablist" aria-label="Jak wysłać">
-          <button type="button" role="tab" aria-selected={channel === 'email'} onClick={() => setChannel('email')} disabled={pending}>
-            Mail
-          </button>
-          <button type="button" role="tab" aria-selected={channel === 'sms'} onClick={() => setChannel('sms')} disabled={pending}>
-            SMS
-          </button>
-        </div>
-        <p className="muted small">
-          Do: {channel === 'email' ? (client.email ?? 'brak adresu') : (client.phone ?? 'brak numeru')}
-          {channel === 'email' && canEmail ? ' · odpowiedź pary przyjdzie na Twój adres' : ''}
-        </p>
-        <div className="form-grid">
-          {channel === 'email' ? (
-            <>
-              <label htmlFor="message-subject">Temat</label>
-              <input
-                id="message-subject"
-                type="text"
-                maxLength={200}
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                required
-              />
-            </>
-          ) : null}
-          <label htmlFor="message-body" className="span-2">
-            Treść
-          </label>
-          <textarea
-            id="message-body"
-            className="span-2"
-            rows={channel === 'sms' ? 3 : 6}
-            maxLength={limit}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            required
-          />
-          {channel === 'sms' ? (
-            <p className="muted small span-2">
-              {body.length}/{limit} znaków · {smsParts(body) || 1} SMS
-              {smsParts(body) > 1 ? ' (każda część kosztuje jak osobny SMS)' : ''}
+      <div className="segmented message-channel" role="tablist" aria-label="Jak napisać">
+        <button type="button" role="tab" aria-selected={channel === 'email'} onClick={() => setChannel('email')} disabled={pending}>
+          Mail
+        </button>
+        <button type="button" role="tab" aria-selected={channel === 'sms'} onClick={() => setChannel('sms')} disabled={pending}>
+          SMS
+        </button>
+      </div>
+
+      {channel === 'email' ? (
+        <form onSubmit={send}>
+          <p className="muted small">
+            Do: {email ?? 'brak adresu'}
+            {email ? ' · odpowiedź pary przyjdzie na Twój adres' : ''}
+          </p>
+          <div className="form-grid">
+            <label htmlFor="message-subject">Temat</label>
+            <input id="message-subject" type="text" maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} required />
+            <label htmlFor="message-body" className="span-2">
+              Treść
+            </label>
+            <textarea
+              id="message-body"
+              className="span-2"
+              rows={6}
+              maxLength={5000}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              required
+            />
+          </div>
+          {email ? null : <p className="small muted">Para nie ma adresu e-mail. Dopisz go w zakładce „Dane” albo napisz SMS.</p>}
+          <div className="modal-actions">
+            <button type="submit" disabled={pending || !email || !body.trim()}>
+              {pending ? 'Wysyłam…' : 'Wyślij maila'}
+            </button>
+          </div>
+          {result ? (
+            <p className={result.kind === 'ok' ? 'notice' : 'alert'} role="status">
+              {result.text}
             </p>
           ) : null}
+        </form>
+      ) : (
+        <div>
+          <p className="muted small">Do: {phone ?? client.phone ?? 'brak numeru'} · SMS pójdzie z Twojego telefonu i numeru</p>
+          <div className="form-grid">
+            <label htmlFor="message-sms" className="span-2">
+              Treść <span className="muted small field-optional">(opcjonalnie, możesz ją też napisać w telefonie)</span>
+            </label>
+            <textarea id="message-sms" className="span-2" rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+          </div>
+          {phone ? null : (
+            <p className="small muted">
+              {client.phone
+                ? 'Numer pary nie wygląda na numer komórki (np. 600 100 200). Popraw go w zakładce „Dane”.'
+                : 'Para nie ma numeru telefonu. Dopisz go w zakładce „Dane” albo wyślij maila.'}
+            </p>
+          )}
+          <div className="modal-actions">
+            {phone ? (
+              <a className="button-link" href={smsHref(phone, body, ios)}>
+                Napisz SMS w telefonie
+              </a>
+            ) : (
+              <button type="button" disabled>
+                Napisz SMS w telefonie
+              </button>
+            )}
+          </div>
+          <p className="muted small">Otwiera aplikację Wiadomości z numerem pary. SMS zostaje w Twoim telefonie, nie w historii poniżej.</p>
         </div>
-        {blocked ? <p className="small muted">{blocked}</p> : null}
-        <div className="modal-actions">
-          <button type="submit" disabled={pending || Boolean(blocked) || !body.trim()}>
-            {pending ? 'Wysyłam…' : channel === 'sms' ? 'Wyślij SMS' : 'Wyślij maila'}
-          </button>
-        </div>
-        {result ? (
-          <p className={result.kind === 'ok' ? 'notice' : 'alert'} role="status">
-            {result.text}
-          </p>
-        ) : null}
-      </form>
+      )}
 
-      <h3>Wysłane wiadomości</h3>
+      <h3>Wysłane maile</h3>
       {history === null ? (
         <p className="muted small">Wczytuję…</p>
       ) : history.length === 0 ? (
-        <p className="muted small">Jeszcze nic nie wysłano.</p>
+        <p className="muted small">Jeszcze nie wysłano żadnego maila.</p>
       ) : (
         <ul className="message-history">
           {history.map((m) => (
