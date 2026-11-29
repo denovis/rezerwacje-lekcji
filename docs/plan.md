@@ -169,7 +169,7 @@ Zgłoszone 24.11.2026.
 - Dodatek do skryptu „Zaproszenia Tally” jest gotowy (`integrations/apps-script/app-sync.gs`); wkleja się go po wdrożeniu (część „Wersja na start”).
 - Do ustalenia: czy płatność z Tally i Stripe ma sama dopisywać lekcje (ile lekcji daje która kwota).
 
-### Etap 10a. Serwer na próbę (Render, Neon, Brevo): w trakcie
+### Etap 10a. Serwer na próbę (Render, Neon, Brevo): gotowe (PR #16)
 
 Przygotowanie kodu do darmowego wdrożenia na próbę (część „Wersja na start”). Zaczęte 29.11.2026.
 
@@ -180,7 +180,7 @@ Przygotowanie kodu do darmowego wdrożenia na próbę (część „Wersja na sta
 - [x] Na serwerze aplikacja łączy się z bazą tylko szyfrowanym połączeniem (SSL).
 - [x] Jedno polecenie zakłada bazę na Neonie (`npm run db:serwer`): migracje, hasło dla `app_user` i szkoła z kontem właścicielki, bez danych testowych. Sprawdzone na czystej bazie lokalnie; uprawnienia konta Neona sprawdzimy przy wdrożeniu.
 - [x] Instrukcja wdrożenia krok po kroku ([wdrozenie.md](wdrozenie.md)).
-- [ ] Commit i PR.
+- [x] Commit i PR.
 
 ### Etap 10b. iPhone: ikonka i logowanie kodem z maila: zaplanowane
 
