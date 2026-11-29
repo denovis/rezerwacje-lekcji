@@ -143,20 +143,21 @@ Zgłoszone 11.11.2026 (wtedy na później), przeniesione do etapów 13.11.2026 n
 - [x] Commit i PR.
 - Limit przełożeń zostaje na później.
 
-### Etap 7. Wiadomość do pary: w trakcie
+### Etap 7. Wiadomość do pary: gotowe (PR #15)
 
 Zgłoszone 13.11.2026.
 
 - [x] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
 - [x] Historia wysłanych maili przy parze (kto, kiedy, do kogo, treść).
 - [x] SMS z telefonu właścicielki albo instruktora, bez płatnej bramki (decyzja 29.11.2026, zamiast SMS-ów przez Brevo z 13.11.2026): „SMS” otwiera aplikację Wiadomości z numerem pary (i treścią, jeśli wpisana w aplikacji). SMS wychodzi z numeru osoby, która pisze, i zostaje w jej telefonie.
-- [ ] Commit i PR.
+- [x] Commit i PR.
 
-### Etap 8. Kalendarz pary bez dziur: zaplanowane
+### Etap 8. Kalendarz pary bez dziur: gotowe (PR #14)
 
 Zgłoszone 24.11.2026.
 
-- [ ] W kalendarzu pary zajęte terminy innych par widać jako szare pola „zajęte” (bez nazwisk), żeby grafik nie wyglądał jak ser szwajcarski.
+- [x] W kalendarzu pary zajęte terminy innych par widać jako szare pola „zajęte” (bez nazwisk), żeby grafik nie wyglądał jak ser szwajcarski.
+- [x] Commit i PR.
 
 ### Etap 9. Karta pary: gotowe (PR #12)
 

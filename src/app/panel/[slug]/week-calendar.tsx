@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   layoutDay,
+  type CalendarBusy,
   type CalendarDay,
   type CalendarException,
   type CalendarLesson,
@@ -127,6 +128,11 @@ export function WeekCalendar({
             <span className="swatch swatch-slot" /> wolny termin
           </span>
         )}
+        {data.busy.length > 0 ? (
+          <span className="legend-item">
+            <span className="swatch swatch-busy" /> zajęte
+          </span>
+        ) : null}
         {data.isStaff ? (
           <span className="legend-item">
             <span className="swatch swatch-off" /> urlop, wolne
@@ -203,7 +209,11 @@ interface Handlers {
   onException: (exception: CalendarException) => void;
 }
 
-type GridItem = ({ kind: 'lesson'; lesson: CalendarLesson } | { kind: 'slot'; slot: CalendarSlot }) & {
+type GridItem = (
+  | { kind: 'lesson'; lesson: CalendarLesson }
+  | { kind: 'slot'; slot: CalendarSlot }
+  | { kind: 'busy'; busy: CalendarBusy }
+) & {
   start: number;
   end: number;
 };
@@ -391,6 +401,10 @@ function DayColumn({
     ...data.slots
       .filter((s) => s.date === day.date)
       .map((slot) => ({ kind: 'slot' as const, slot, start: slot.start, end: slot.end })),
+    // Kalendarz pary: terminy innych par jako szare pola „zajęte”, bez nazwisk.
+    ...data.busy
+      .filter((b) => b.date === day.date)
+      .map((busy) => ({ kind: 'busy' as const, busy, start: busy.start, end: busy.end })),
   ];
   // Wolne i dodatkowe godziny to pasy w tle: lekcje i wolne terminy leżą nad nimi.
   // Przy kilku instruktorach pas jednej osoby nie zasłania dnia: klikalna jest tylko jego etykieta,
@@ -447,6 +461,18 @@ function DayColumn({
           left: `calc(${(column / columns) * 100}% + 2px)`,
           width: `calc(${100 / columns}% - 4px)`,
         };
+        if (item.kind === 'busy') {
+          return (
+            <div
+              key={item.busy.key}
+              className="cal-event busy"
+              style={style}
+              aria-label={`Termin zajęty${many ? `, ${item.busy.instructorName}` : ''}`}
+            >
+              <span className="cal-event-title">{many ? `zajęte · ${item.busy.instructorName}` : 'zajęte'}</span>
+            </div>
+          );
+        }
         if (item.kind === 'slot') {
           const slot = item.slot;
           return (

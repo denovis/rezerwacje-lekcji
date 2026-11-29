@@ -1,7 +1,7 @@
 // Odczyty do stron panelu: profil klienta z saldem, lekcje klienta i grafik szkoły.
 // Klient widzi tylko swoje lekcje; listę klientów i cały grafik widzi szkoła (właściciel, admin).
 // Instruktor z kontem logowania widzi lekcje, które sam prowadzi.
-import { actorOf, BookingError, loadFirmRules, type FirmContext } from './bookings';
+import { actorOf, BLOCKING_STATUSES, BookingError, loadFirmRules, type FirmContext } from './bookings';
 import { withTenant, type Database, type Tx } from './db';
 import type { AvailabilityExceptionKind, BookingStatus, ClientStatus, MemberRole } from './db-types';
 
@@ -158,6 +158,43 @@ export function listBookings(db: Database, ctx: FirmContext, filter: BookingFilt
     if (clientId) query = query.where('b.clientId', '=', clientId);
     if (instructor) query = query.where('b.instructorId', '=', instructor.id);
     return query.orderBy('b.startsAt').orderBy('i.name').execute();
+  });
+}
+
+/** Zajęty czas instruktora (lekcja innej pary) bez żadnych danych tej pary. */
+export interface BusyRow {
+  startsAt: Date;
+  endsAt: Date;
+  instructorId: string;
+  instructorName: string;
+}
+
+/**
+ * Zajęte terminy innych par do kalendarza pary (etap 8): tylko czas i instruktor, bez nazwisk.
+ * Lekcje zajmujące termin (jak w EXCLUDE), bez blokad na płatność, których czas już minął.
+ * Para widzi zajęte terminy swojej szkoły; pozostali (szkoła, instruktor) dostają pustą listę.
+ */
+export function listBusyTimes(
+  db: Database,
+  ctx: FirmContext,
+  range: { from: Date; to: Date; now?: Date },
+): Promise<BusyRow[]> {
+  const now = range.now ?? new Date();
+  return withTenant(db, ctx, async (tx) => {
+    const actor = await actorOf(tx, ctx);
+    if (!actor.ownClientId) return [];
+    return tx
+      .selectFrom('bookings as b')
+      .innerJoin('instructors as i', 'i.id', 'b.instructorId')
+      .select(['b.startsAt', 'b.endsAt', 'b.instructorId', 'i.name as instructorName'])
+      .where('b.organizationId', '=', ctx.organizationId)
+      .where('b.clientId', '!=', actor.ownClientId)
+      .where('b.status', 'in', BLOCKING_STATUSES)
+      .where((eb) => eb.or([eb('b.status', '!=', 'pending_payment'), eb('b.holdExpiresAt', '>', now)]))
+      .where('b.startsAt', '<', range.to)
+      .where('b.endsAt', '>', range.from)
+      .orderBy('b.startsAt')
+      .execute();
   });
 }
 

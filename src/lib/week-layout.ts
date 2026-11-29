@@ -61,6 +61,13 @@ export interface CalendarSlot extends Timed {
   dateLabel: string;
 }
 
+/** Termin zajęty przez inną parę (kalendarz pary, etap 8): tylko czas i instruktor, bez danych tej pary. */
+export interface CalendarBusy extends Timed {
+  key: string;
+  date: string;
+  instructorName: string;
+}
+
 /** Urlop, wolne albo dodatkowe godziny instruktora w jednym dniu siatki (wpis na kilka dni to kilka bloków). */
 export interface CalendarException extends Timed {
   /** Klucz bloku: wpis i dzień. */
@@ -111,6 +118,8 @@ export interface WeekData {
   service: { id: string; name: string; durationMinutes: number; creditCost: number } | null;
   lessons: CalendarLesson[];
   slots: CalendarSlot[];
+  /** Terminy zajęte przez inne pary (tylko w kalendarzu pary), żeby grafik nie wyglądał jak ser szwajcarski. */
+  busy: CalendarBusy[];
   /** Urlopy, wolne i dodatkowe godziny instruktorów (tylko dla szkoły). */
   exceptions: CalendarException[];
 }
