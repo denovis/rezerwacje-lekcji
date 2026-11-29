@@ -68,7 +68,10 @@ Strona „Klienci” (przycisk nad kalendarzem); nieobecność w okienku lekcji 
   - Dziś (stan 29.11.2026): para wypełnia formularz Tally, skrypt Google „Zaproszenia Tally” zapisuje zgłoszenie w arkuszu „Zgłoszenia i płatności” (zakładka zbiorcza i zakładka formularza ze wszystkimi odpowiedziami), przekierowuje do płatności Stripe, a po płatności zmienia status i wysyła zaproszenie.
   - Decyzja 29.11.2026 (na okres próbny): arkusz zostaje głównym miejscem danych par, a skrypt dodatkowo przesyła każde nowe zgłoszenie, płatność i zmianę w wierszu do aplikacji (w jedną stronę: arkusz → aplikacja). Aplikacja zapisuje parę po adresie e-mail, a wszystkie odpowiedzi z formularza pokazuje w karcie pary (etap 9). Lekcje, saldo i kalendarz są tylko w aplikacji.
   - Po okresie próbnym: Tally i Stripe prosto do aplikacji, a arkusz najwyżej jako automatyczna kopia dla wygody.
-  - Skrypt może wysyłać dane dopiero do aplikacji na serwerze (aplikacja na komputerze nie jest widoczna z internetu). Prawdziwy arkusz i skrypt są na innym koncie Google niż arkusz testowy; zmianę w skrypcie przygotuję jako fragment kodu do wklejenia.
+  - Skrypt może wysyłać dane dopiero do aplikacji na serwerze (aplikacja na komputerze nie jest widoczna z internetu). Prawdziwy arkusz i skrypt są na innym koncie Google niż arkusz testowy.
+  - Budowa arkusza (od właściciela, 29.11.2026): każde zgłoszenie trafia do głównej zakładki „Zgłoszenia” (Data zgłoszenia, Status, Imię i nazwisko, E-mail, Telefon, Formularz, Kwota, Data płatności, Uwagi, ID zgłoszenia (Tally), ID płatności (Stripe)) i do zakładki swojego formularza: te same pierwsze kolumny i ID zgłoszenia, a dalej pytania formularza (dziś zajęcia regularne i warsztaty).
+  - [x] Dodatek do skryptu gotowy: `integrations/apps-script/app-sync.gs` (co 15 minut przesyła zgłoszenia z obu rodzajów zakładek; instrukcja w pliku).
+  - [ ] Wkleić dodatek do skryptu na koncie szkoły i ustawić adres aplikacji i klucz, gdy aplikacja będzie na serwerze.
 
 ### Etap 4a. Ceny, pakiety i gotówka: gotowe (PR #6)
 
@@ -157,7 +160,7 @@ Zgłoszone 24.11.2026.
 - [x] Nowe pola pary według arkusza (np. Instagram, piosenka); dane trafiają do aplikacji z arkusza, a nie z nowych formularzy (decyzja 29.11.2026).
 - [x] Przyjmowanie zgłoszeń ze skryptu arkusza (`/api/import/zgloszenia`, klucz `IMPORT_TOKEN`): para po adresie e-mail, wszystkie odpowiedzi z formularza i stan płatności w karcie, bez dubli.
 - [x] Commit i PR.
-- Do zrobienia przy wdrożeniu: fragment kodu do skryptu „Zaproszenia Tally” na koncie szkoły, który przesyła zgłoszenia do aplikacji (do tego potrzebne nagłówki kolumn prawdziwego arkusza).
+- Dodatek do skryptu „Zaproszenia Tally” jest gotowy (`integrations/apps-script/app-sync.gs`); wkleja się go po wdrożeniu (część „Wersja na start”).
 - Do ustalenia: czy płatność z Tally i Stripe ma sama dopisywać lekcje (ile lekcji daje która kwota).
 
 ## Na później (po wersji 1)
