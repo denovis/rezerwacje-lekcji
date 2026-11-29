@@ -7,10 +7,16 @@ export interface AppConfig {
   baseUrl: string;
   /** Klucz do podpisywania ciasteczek sesji. */
   authSecret: string;
-  /** Serwer SMTP; bez niego maile trafiają tylko do logu. */
+  /** Klucz API Brevo (xkeysib-…): maile na serwerze. Ma pierwszeństwo przed SMTP. */
+  brevoApiKey: string | undefined;
+  /** Serwer SMTP (lokalnie Mailpit); bez niego i bez Brevo maile trafiają tylko do logu. */
   smtpUrl: string | undefined;
   /** Nadawca maili. */
   mailFrom: string;
+  /** Domyślny adres do odpowiedzi na maile z aplikacji (np. Gmail szkoły). */
+  mailReplyTo: string | undefined;
+  /** Co ile minut działają zadania w tle (lokalnie co minutę, na darmowej bazie rzadziej). */
+  backgroundIntervalMinutes: number;
   /** Klucz Stripe (sk_test_… lokalnie); bez niego płatności online są wyłączone. */
   stripeSecretKey: string | undefined;
   /** Sekret podpisu webhooków Stripe (whsec_…); bez niego webhook odrzuca zdarzenia. */
@@ -56,12 +62,50 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     throw new Error('IMPORT_TOKEN musi mieć co najmniej 24 znaki (losowy ciąg, np. z: openssl rand -base64 24).');
   }
 
+  const brevoApiKey = env.BREVO_API_KEY || undefined;
+  if (brevoApiKey && !brevoApiKey.startsWith('xkeysib-')) {
+    throw new Error(
+      'BREVO_API_KEY musi być kluczem API z Brevo (zaczyna się od xkeysib-, Brevo → SMTP i API → Klucze API), a nie kluczem SMTP (xsmtpsib-).',
+    );
+  }
+  const smtpUrl = env.SMTP_URL || undefined;
+  const mailReplyTo = env.MAIL_REPLY_TO || undefined;
+  if (mailReplyTo && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(mailReplyTo)) {
+    throw new Error('MAIL_REPLY_TO musi być adresem e-mail, np. szkola@gmail.com.');
+  }
+
+  const interval = env.BACKGROUND_INTERVAL_MINUTES || '1';
+  const backgroundIntervalMinutes = Number(interval);
+  if (!/^\d+$/.test(interval) || backgroundIntervalMinutes < 1 || backgroundIntervalMinutes > 60) {
+    throw new Error('BACKGROUND_INTERVAL_MINUTES musi być liczbą minut od 1 do 60.');
+  }
+
+  // Na serwerze (adres aplikacji inny niż komputer, na którym pracujemy) pilnujemy rzeczy, bez których aplikacja
+  // działałaby tylko pozornie.
+  if (!local) {
+    // Bez wysyłki maili link do logowania trafiłby tylko do logu serwera i nikt by się nie zalogował.
+    if (!brevoApiKey && !smtpUrl) {
+      throw new Error('Na serwerze ustaw BREVO_API_KEY (albo SMTP_URL): bez wysyłki maili nikt się nie zaloguje.');
+    }
+    if (!env.MAIL_FROM) throw new Error('Na serwerze ustaw MAIL_FROM, np. "Nazwa szkoły <szkola@gmail.com>".');
+    // Baza poza tym komputerem: tylko połączenie szyfrowane.
+    const db = new URL(appDatabaseUrl);
+    const dbLocal = ['localhost', '127.0.0.1', '[::1]'].includes(db.hostname);
+    const sslmode = db.searchParams.get('sslmode');
+    if (!dbLocal && !['require', 'verify-ca', 'verify-full'].includes(sslmode ?? '')) {
+      throw new Error('Na serwerze połączenie z bazą musi być szyfrowane: dopisz ?sslmode=require do APP_DATABASE_URL.');
+    }
+  }
+
   return {
     appDatabaseUrl,
     baseUrl,
     authSecret,
-    smtpUrl: env.SMTP_URL || undefined,
+    brevoApiKey,
+    smtpUrl,
     mailFrom: env.MAIL_FROM || 'Rezerwacje lekcji <rezerwacje@localhost>',
+    mailReplyTo,
+    backgroundIntervalMinutes,
     stripeSecretKey,
     stripeWebhookSecret,
     importToken,

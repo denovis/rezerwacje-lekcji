@@ -8,8 +8,9 @@ export async function register(): Promise<void> {
   try {
     const { server } = await import('./lib/server');
     const { startBackgroundTasks } = await import('./lib/background');
-    const { db, sendEmail, baseUrl } = server();
-    startBackgroundTasks(db, { mail: { sendEmail, baseUrl } });
+    const { db, sendEmail, baseUrl, backgroundIntervalMinutes } = server();
+    // Na darmowej bazie rzadziej (BACKGROUND_INTERVAL_MINUTES), żeby między przebiegami baza mogła usypiać.
+    startBackgroundTasks(db, { mail: { sendEmail, baseUrl }, intervalMs: backgroundIntervalMinutes * 60_000 });
   } catch (err) {
     // Np. brak ustawień w .env: aplikacja i tak pokaże błąd przy pierwszej stronie, a serwer ma wystartować.
     console.error('[zadania w tle] Nie wystartowały:', err);

@@ -15,10 +15,12 @@ interface ServerContext {
   payments: PaymentGateway | null;
   /** Sekret podpisu webhooków Stripe; null, gdy nie ustawiony. */
   stripeWebhookSecret: string | null;
-  /** Wysyłka maili (SMTP_URL; bez niego mail trafia tylko do logu serwera). */
+  /** Wysyłka maili (Brevo albo SMTP; bez nich mail trafia tylko do logu serwera). */
   sendEmail: SendEmail;
   /** Klucz importu zgłoszeń ze skryptu arkusza (IMPORT_TOKEN); null, gdy import wyłączony. */
   importToken: string | null;
+  /** Co ile minut działają zadania w tle (BACKGROUND_INTERVAL_MINUTES). */
+  backgroundIntervalMinutes: number;
 }
 
 const store = globalThis as typeof globalThis & { __rezerwacjeLekcji?: ServerContext };
@@ -27,7 +29,12 @@ export function server(): ServerContext {
   if (!store.__rezerwacjeLekcji) {
     const config = readConfig();
     const db = createDb(config.appDatabaseUrl);
-    const sendEmail = createMailer({ smtpUrl: config.smtpUrl, from: config.mailFrom });
+    const sendEmail = createMailer({
+      brevoApiKey: config.brevoApiKey,
+      smtpUrl: config.smtpUrl,
+      from: config.mailFrom,
+      replyTo: config.mailReplyTo,
+    });
     const auth = createAuth({
       db,
       baseURL: config.baseUrl,
@@ -42,6 +49,7 @@ export function server(): ServerContext {
       stripeWebhookSecret: config.stripeWebhookSecret ?? null,
       sendEmail,
       importToken: config.importToken ?? null,
+      backgroundIntervalMinutes: config.backgroundIntervalMinutes,
     };
   }
   return store.__rezerwacjeLekcji;

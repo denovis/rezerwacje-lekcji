@@ -57,13 +57,12 @@ Strona „Klienci” (przycisk nad kalendarzem); nieobecność w okienku lekcji 
 ### Wersja na start: tylko panel właścicielki (ustalenia 29.11.2026)
 
 - [x] Na start aplikacji używa tylko właścicielka szkoły, żeby sprawdzić, czy jest wygodna. Nic nie wyłączamy: strony zapisów i logowania par po prostu nie udostępniamy parom (decyzja 29.11.2026).
-- [ ] Aplikacja na iPhonie właścicielki, najlepiej bez zewnętrznej bazy danych. Do ustalenia, jak (zgłoszone 24.11.2026; opcje opisane w rozmowie 29.11.2026).
-  - Jeśli serwer + ikonka: ikonka na ekran główny iPhone'a (manifest aplikacji), wygląd i przeciąganie palcem sprawdzone w Safari na iPhonie.
+- [ ] Aplikacja na iPhonie właścicielki (zgłoszone 24.11.2026): strona na serwerze z ikonką na ekranie głównym (wybrane 29.11.2026, etap 10b); aplikacja w App Store na później.
+  - Ikonka na ekran główny iPhone'a (manifest aplikacji), wygląd i przeciąganie palcem sprawdzone w Safari na iPhonie.
   - Logowanie kodem z maila (6 cyfr) zamiast samego linku: na iPhonie link z maila otwiera się w Safari, a nie w aplikacji z ikonki, więc właścicielka nie byłaby w niej zalogowana (zauważone 29.11.2026).
 - [x] Pierwsze 2–4 miesiące za darmo, żeby sprawdzić, czy właścicielka będzie z aplikacji korzystać (decyzja 29.11.2026).
-- [ ] Propozycja darmowego wdrożenia na próbę (do potwierdzenia): aplikacja na darmowym serwerze Render, baza na darmowym planie Neon we Frankfurcie (darmowa baza Rendera wygasa po 30 dniach), maile przez darmowe Brevo, a darmowy cron (np. cron-job.org) co kilka minut budzi serwer, żeby nie zasypiał.
-  - Do zrobienia w kodzie: rzadsze zadania w tle na darmowej bazie (np. co 30 minut, ustawiane zmienną środowiskową), strona do budzenia serwera bez zapytań do bazy, połączenie z bazą przez SSL, założenie szkoły i konta właścicielki na czystej bazie, kopia zapasowa bazy raz w tygodniu.
-  - Do zrobienia w kodzie (zauważone 29.11.2026): maile przez API Brevo (HTTPS) zamiast SMTP, bo darmowy Render od września 2025 blokuje porty SMTP; adres do odpowiedzi (Gmail szkoły) we wszystkich mailach z aplikacji, bo adres „Od” podmienia Brevo i odpowiedź pary by przepadła.
+- [x] Darmowe wdrożenie na próbę (potwierdzone 29.11.2026, przygotowanie w etapach 10a–10c): aplikacja na darmowym serwerze Render, baza na darmowym planie Neon we Frankfurcie (darmowa baza Rendera wygasa po 30 dniach), maile przez darmowe Brevo, a darmowy cron (np. cron-job.org) co kilka minut budzi serwer, żeby nie zasypiał.
+  - Do zrobienia w kodzie: etap 10a (serwer, baza, maile), 10b (iPhone) i 10c (kopia zapasowa).
   - Konta: Render, Neon i cron-job.org założone 29.11.2026, Brevo w trakcie (tylko maile, SMS-ów w Brevo nie kupujemy).
   - Bazę na Neonie zakładamy naszymi migracjami i rolą `app_user`, a adresy bazy wpisujemy tylko w panelu Rendera. Gotowego polecenia z Neona („Set up this app on Neon”) nie używamy, bo zapisuje hasło bazy produkcyjnej w lokalnym `.env` (29.11.2026).
   - Nadawca maili w Brevo: nazwa szkoły i jej adres na Gmailu (szkoła ma tylko Gmaila, 29.11.2026). Brevo pokazuje wtedy w polu „Od” nazwę szkoły z adresem technicznym Brevo zamiast Gmaila, a maile częściej trafiają do spamu. Na próbę, gdy maile dostaje głównie właścicielka, to wystarczy.
@@ -170,9 +169,32 @@ Zgłoszone 24.11.2026.
 - Dodatek do skryptu „Zaproszenia Tally” jest gotowy (`integrations/apps-script/app-sync.gs`); wkleja się go po wdrożeniu (część „Wersja na start”).
 - Do ustalenia: czy płatność z Tally i Stripe ma sama dopisywać lekcje (ile lekcji daje która kwota).
 
+### Etap 10a. Serwer na próbę (Render, Neon, Brevo): w trakcie
+
+Przygotowanie kodu do darmowego wdrożenia na próbę (część „Wersja na start”). Zaczęte 29.11.2026.
+
+- [x] Maile przez API Brevo (HTTPS), bo darmowy Render od września 2025 blokuje porty SMTP; lokalnie dalej Mailpit. Na serwerze aplikacja nie wystartuje bez ustawionej wysyłki maili, bo właścicielka nie dostałaby linku do logowania.
+- [x] Adres do odpowiedzi (Gmail szkoły) we wszystkich mailach z aplikacji, bo adres „Od” podmienia Brevo i odpowiedź pary by przepadła. Wiadomość do pary dalej odpowiada na adres osoby, która pisała.
+- [x] Zadania w tle co tyle minut, ile ustawi zmienna (na serwerze co 30, lokalnie co minutę), żeby darmowa baza mogła usypiać.
+- [x] Strona do budzenia serwera bez zapytań do bazy (`/api/ping`, cron-job.org co 10 minut).
+- [x] Na serwerze aplikacja łączy się z bazą tylko szyfrowanym połączeniem (SSL).
+- [x] Jedno polecenie zakłada bazę na Neonie (`npm run db:serwer`): migracje, hasło dla `app_user` i szkoła z kontem właścicielki, bez danych testowych. Sprawdzone na czystej bazie lokalnie; uprawnienia konta Neona sprawdzimy przy wdrożeniu.
+- [x] Instrukcja wdrożenia krok po kroku ([wdrozenie.md](wdrozenie.md)).
+- [ ] Commit i PR.
+
+### Etap 10b. iPhone: ikonka i logowanie kodem z maila: zaplanowane
+
+- [ ] Ikonka na ekran główny iPhone'a i logowanie kodem z maila (opis w części „Wersja na start”).
+- [ ] Wygląd i przeciąganie palcem sprawdzone w Safari na iPhonie.
+
+### Etap 10c. Kopia zapasowa bazy: zaplanowane
+
+- [ ] Kopia bazy raz w tygodniu, bo darmowy Neon trzyma historię zmian tylko przez krótki czas. Do ustalenia, gdzie trzymać kopię: repozytorium jest publiczne, więc nie na GitHubie (zauważone 29.11.2026).
+
 ## Na później (po wersji 1)
 
 - Lista rezerwowa i otwieranie grafiku partiami.
+- Nadawca i adres do odpowiedzi maili osobno dla każdej szkoły (dziś wspólne dla całej aplikacji: `MAIL_FROM`, `MAIL_REPLY_TO`), gdy aplikacji zacznie używać druga szkoła (zauważone 29.11.2026).
 - Limit przełożeń na pakiet, ostrzeżenia po późnych odwołaniach, automatyczna utrata statusu zaufanego, potwierdzanie lekcji.
 - Ważność pakietów.
 - Automatyczne SMS-y (np. przypomnienia SMS-em) wymagają płatnej bramki SMS; właściciel na razie nie chce za nią płacić (29.11.2026). Ręczny SMS do pary idzie z telefonu (etap 7).

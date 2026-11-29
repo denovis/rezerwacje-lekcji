@@ -1,29 +1,94 @@
 // Wysyłka maili.
-// Lokalnie przez Mailpit (SMTP z docker-compose, podgląd na http://localhost:8025).
-// Na serwerze przez dostawcę wybranego przed pierwszym wdrożeniem (też przez SMTP).
-// Bez SMTP_URL mail trafia tylko do logu serwera.
+// Na serwerze przez API Brevo (BREVO_API_KEY, połączenie HTTPS): darmowy Render od września 2025 blokuje porty SMTP.
+// Lokalnie przez Mailpit (SMTP_URL z docker-compose, podgląd na http://localhost:8025).
+// Bez żadnego z nich mail trafia tylko do logu serwera (na serwerze aplikacja wtedy nie wystartuje, src/lib/config.ts).
 import nodemailer from 'nodemailer';
 
 export interface Email {
   to: string;
   subject: string;
   text: string;
-  /** Adres, na który trafi odpowiedź (np. szkoła przy wiadomości do pary). */
+  /** Adres, na który trafi odpowiedź (np. osoba, która pisze do pary). Bez niego: MAIL_REPLY_TO. */
   replyTo?: string;
 }
 
 export type SendEmail = (email: Email) => Promise<void>;
 
-export function createMailer(options: { smtpUrl?: string | undefined; from: string }): SendEmail {
-  if (!options.smtpUrl) {
+export const BREVO_SEND_URL = 'https://api.brevo.com/v3/smtp/email';
+
+export interface MailerOptions {
+  /** Klucz API Brevo (xkeysib-…); ma pierwszeństwo przed SMTP. */
+  brevoApiKey?: string | undefined;
+  smtpUrl?: string | undefined;
+  /** Nadawca, np. „Szkoła Pierwszego Tańca <szkola@gmail.com>”. */
+  from: string;
+  /** Domyślny adres do odpowiedzi (np. Gmail szkoły), gdy mail nie ma własnego. */
+  replyTo?: string | undefined;
+  /** Do testów: zamiast prawdziwego fetch. */
+  fetch?: typeof fetch;
+}
+
+export function createMailer(options: MailerOptions): SendEmail {
+  const send = rawMailer(options);
+  return (email) => send(email.replyTo || !options.replyTo ? email : { ...email, replyTo: options.replyTo });
+}
+
+function rawMailer(options: MailerOptions): SendEmail {
+  if (options.brevoApiKey) return brevoMailer(options.brevoApiKey, options.from, options.fetch ?? fetch);
+  if (options.smtpUrl) {
+    const transport = nodemailer.createTransport(options.smtpUrl);
     return async (email) => {
-      console.info(`[mail do ${email.to}] ${email.subject}\n${email.text}`);
+      await transport.sendMail({ from: options.from, ...email });
     };
   }
-  const transport = nodemailer.createTransport(options.smtpUrl);
   return async (email) => {
-    await transport.sendMail({ from: options.from, ...email });
+    console.info(`[mail do ${email.to}] ${email.subject}\n${email.text}`);
   };
+}
+
+function brevoMailer(apiKey: string, from: string, doFetch: typeof fetch): SendEmail {
+  const sender = parseMailbox(from);
+  return async (email) => {
+    const response = await doFetch(BREVO_SEND_URL, {
+      method: 'POST',
+      headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: email.to }],
+        ...(email.replyTo ? { replyTo: { email: email.replyTo } } : {}),
+        subject: email.subject,
+        textContent: email.text,
+        // Wersja HTML z klikalnymi linkami: bez niej Brevo samo zamienia tekst na HTML.
+        htmlContent: textToHtml(email.text),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      let message = detail;
+      try {
+        message = (JSON.parse(detail) as { message?: string }).message ?? detail;
+      } catch {
+        // Odpowiedź nie jest JSON-em: pokazujemy ją tak, jak przyszła.
+      }
+      throw new Error(`Brevo nie przyjęło maila (${response.status}): ${message.slice(0, 300) || 'brak opisu'}`);
+    }
+  };
+}
+
+/** „Nazwa <adres@x.pl>” albo sam adres → nadawca w formacie Brevo. */
+export function parseMailbox(value: string): { name?: string; email: string } {
+  const match = value.trim().match(/^(.*?)\s*<([^<>\s]+@[^<>\s]+)>$/);
+  if (!match) return { email: value.trim() };
+  const name = match[1]!.trim().replace(/^"(.*)"$/, '$1').trim();
+  return name ? { name, email: match[2]! } : { email: match[2]! };
+}
+
+/** Tekst maila jako prosty HTML: znaki specjalne zabezpieczone, nowe linie zachowane, adresy jako linki. */
+export function textToHtml(text: string): string {
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const linked = escaped.replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (url) => `<a href="${url}">${url}</a>`);
+  return `<div style="font-family:sans-serif;font-size:15px;line-height:1.5">${linked.replace(/\r?\n/g, '<br>\n')}</div>`;
 }
 
 export function magicLinkEmail(to: string, url: string, minutes: number): Email {

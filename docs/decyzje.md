@@ -1,6 +1,6 @@
 # Decyzje projektu
 
-Wersja 0.13 z 29.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
+Wersja 0.14 z 29.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
 
 ## 1. Produkt
 
@@ -234,7 +234,7 @@ Lekcję przesuwa się przeciągnięciem kafelka w kalendarzu (myszą albo palcem
 
 ### Zadania w tle (etap 5a)
 
-Serwer aplikacji sam zmienia statusy, które zależą od upływu czasu: od razu po starcie, potem co minutę. Zasady pilnuje `src/lib/background.ts`.
+Serwer aplikacji sam zmienia statusy, które zależą od upływu czasu: od razu po starcie, potem co minutę (na serwerze z darmową bazą co 30 minut, zmienna `BACKGROUND_INTERVAL_MINUTES`, żeby baza mogła usypiać między przebiegami). Zasady pilnuje `src/lib/background.ts`.
 
 - **Jak działają:** Next.js uruchamia je przy starcie serwera (`src/instrumentation.ts`), bez osobnego procesu ani crona. Gdy aplikacja nie działa (np. wyłączony komputer), nic się nie zmienia, a po starcie zadania od razu nadrabiają zaległości.
   - Każda firma osobno, w transakcji z ustawioną firmą (`withTenant`), więc działa RLS. Błąd w jednej firmie trafia do logu serwera, a pozostałe firmy idą dalej.
@@ -264,7 +264,7 @@ Po zmianach statusów zadania w tle wysyłają maile każdej firmy. Zasady pilnu
 - **Każdy mail najwyżej raz na adresata.** Zanim mail wyjdzie, powstaje jego wiersz w `email_notifications` (rodzaj, czego dotyczy, adresat, termin lekcji, stan, liczba prób, ostatni błąd). Unikalny klucz nie wpuści drugiego takiego samego maila, także z drugiego procesu. Przypomnienie i zmiana terminu są w kluczu razem z terminem lekcji (etap 6), więc po przesunięciu lekcji przychodzą jeszcze raz.
   - Nieudana wysyłka (np. serwer SMTP nie odpowiada) zostaje jako `failed` z błędem. Kolejne przebiegi próbują ponownie, razem najwyżej 5 razy, o ile mail jest jeszcze aktualny (np. lekcja się nie zaczęła).
   - Gdy serwer padnie w trakcie wysyłki, wiersz zostaje jako `sending` i mail nie wychodzi drugi raz: wolimy jeden brakujący mail niż dwa takie same.
-- Lokalnie wszystkie maile łapie Mailpit (http://localhost:8025). Żeby wychodziły naprawdę, wystarczy SMTP Brevo w `SMTP_URL` (część „Technologia”).
+- Lokalnie wszystkie maile łapie Mailpit (http://localhost:8025). Na serwerze wychodzą przez API Brevo (`BREVO_API_KEY`, część „Technologia”).
 
 ### Na później (poza wersją 1)
 
@@ -282,16 +282,21 @@ Lista pomysłów na później jest w [plan.md](plan.md), razem z etapami wersji 
   - link działa 15 minut i tylko raz, a w bazie zapisujemy tylko skrót tokenu;
   - osoba dodana wcześniej przez szkołę loguje się do tego samego konta (ten sam e-mail), bez dublowania;
   - Auth.js odpadł: od września 2025 dostaje tylko poprawki bezpieczeństwa, a jego opiekunowie polecają Better Auth.
-- **Maile:** wysyłka przez SMTP (nodemailer). Lokalnie Mailpit z docker-compose łapie wszystkie maile.
-- **Zadania w tle (etap 5a):** uruchamia je sam serwer aplikacji (`src/instrumentation.ts`): od razu po starcie, potem co minutę. Bez osobnego procesu ani crona, więc wystarczy `npm run dev` albo `npm start`. Szczegóły w części „Zadania w tle”.
+- **Maile:** na serwerze przez API Brevo (HTTPS, `BREVO_API_KEY`), bo darmowy Render od września 2025 blokuje porty SMTP (decyzja 29.11.2026). Lokalnie przez SMTP (nodemailer) do Mailpit z docker-compose, który łapie wszystkie maile. Każdy mail ma adres do odpowiedzi: domyślnie `MAIL_REPLY_TO` (Gmail szkoły), a wiadomość do pary adres osoby, która pisała. Na serwerze aplikacja nie wystartuje bez wysyłki maili i nadawcy (`MAIL_FROM`), bo nikt nie dostałby linku do logowania.
+- **Zadania w tle (etap 5a):** uruchamia je sam serwer aplikacji (`src/instrumentation.ts`): od razu po starcie, potem co minutę (na serwerze co `BACKGROUND_INTERVAL_MINUTES`). Bez osobnego procesu ani crona, więc wystarczy `npm run dev` albo `npm start`. Szczegóły w części „Zadania w tle”.
 - **Testy:** Vitest na prawdziwym PostgreSQL (`docker compose`). Każda reguła biznesowa ma test nazwany jak reguła, po polsku. Kod pisze głównie AI, więc testy są głównym narzędziem kontroli. Na GitHubie przy każdym PR działają: sprawdzenie typów, testy, zgodność typów bazy i budowanie aplikacji.
 - **Język w kodzie:** identyfikatory po angielsku; komentarze, dokumentacja i interfejs po polsku.
 - **Wdrożenie (ustalone 12.11.2026):**
   - Na razie bez serwera w internecie: aplikacja działa lokalnie na komputerze właściciela (baza w Dockerze, `npm run dev` albo `npm run build && npm start`).
   - Przeniesienie później: kopia bazy (`pg_dump` / `pg_restore`) i te same zmienne środowiskowe na nowym serwerze. Nic w kodzie nie wiąże aplikacji z komputerem właściciela.
   - Gdy przyjdzie czas, polecany hosting to Render (Frankfurt): aplikacja i baza z kopiami w UE, bez administrowania serwerem. Do sprawdzenia przy zakładaniu: czy konto bazy może założyć rolę `app_user` (RLS) i rozszerzenia `btree_gist`, `citext`.
-  - Maile: Brevo (UE, SMTP, za darmo do 300 maili dziennie). Lokalnie dalej Mailpit; żeby maile wychodziły naprawdę, wystarczy wpisać SMTP Brevo w `SMTP_URL`.
+  - Maile: Brevo (UE, za darmo do 300 maili dziennie), na serwerze przez API. Lokalnie dalej Mailpit.
   - Domena: na start bez własnej domeny; dodamy ją przy wdrożeniu (maile z własnej domeny rzadziej trafiają do spamu).
+- **Darmowe wdrożenie na próbę (decyzja 29.11.2026, instrukcja w [wdrozenie.md](wdrozenie.md)):**
+  - Aplikacja na darmowym serwerze Render (Frankfurt), baza na darmowym Neonie (Frankfurt), maile przez Brevo, a cron-job.org co 10 minut wchodzi na `/api/ping`, żeby serwer nie usypiał. Ta strona nie łączy się z bazą.
+  - Darmowa baza Neon usypia po kilku minutach bez zapytań i ma miesięczny limit czasu pracy, więc zadania w tle działają na serwerze co 30 minut (`BACKGROUND_INTERVAL_MINUTES=30`). Opóźnienie do 30 minut (np. maila o zmianie terminu) jest na próbę do przyjęcia; rezerwacja i tak sama zwalnia wygasłe blokady w swojej transakcji.
+  - Bazę na serwerze zakłada jedno polecenie (`npm run db:serwer`): migracje, losowe hasło `app_user`, szkoła z kontem właścicielki i próba połączenia jak aplikacja. Adres bazy podaje się w poleceniu i w panelu Rendera, nigdy w pliku `.env` na komputerze, żeby praca lokalna nie trafiła na prawdziwą bazę.
+  - Na serwerze aplikacja łączy się z bazą tylko szyfrowanym połączeniem (`sslmode=require`), inaczej nie wystartuje.
 
 ## 4. Wiele firm w jednej bazie
 
