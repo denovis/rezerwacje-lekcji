@@ -1,28 +1,33 @@
 'use client';
 // Strona Klienci: lista par z saldem i wyszukiwaniem, filtr „Na minusie” i okienko pary
-// z kartą pary (lekcje, kontakt, ślub, piosenka, odpowiedzi z formularzy), historią lekcji, wpłatą gotówką,
-// ręczną korektą salda oraz danymi i statusem.
+// z kartą pary (lekcje, kontakt, ślub, piosenka, odpowiedzi z formularzy), wiadomością do pary (mail albo SMS),
+// historią lekcji, wpłatą gotówką, ręczną korektą salda oraz danymi i statusem.
 // Wynik zmian pokazuje dymek na dole ekranu.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useTransition, type FormEvent } from 'react';
 import type { ClientHistory, ClientSummary, ClientsOverview, FormEntry } from '../../../../lib/clients';
 import type { ClientStatus } from '../../../../lib/db-types';
+import type { MessageHistoryItem } from '../../../../lib/messages';
+import { isAppleMobile, smsHref, smsPhone } from '../../../../lib/sms';
 import { CLIENT_STATUS_LABELS, formatDate, formatMoney, formatMoneyInput, lessonsLabel, parseMoney } from '../../../../lib/format';
 import {
   adjustBalanceAction,
   cashPaymentAction,
   clientCardAction,
   clientHistoryAction,
+  clientMessagesAction,
   saveClientAction,
+  sendMessageAction,
   type CashPayload,
 } from '../client-actions';
 import { Modal, Toast, useAction, useToast } from '../ui';
 
 type Filter = 'all' | 'debt';
-type Tab = 'card' | 'history' | 'cash' | 'adjust' | 'details';
+type Tab = 'card' | 'message' | 'history' | 'cash' | 'adjust' | 'details';
 type Dialog = { type: 'new' } | { type: 'client'; clientId: string };
 
 const TABS: { tab: Tab; label: string }[] = [
   { tab: 'card', label: 'Karta' },
+  { tab: 'message', label: 'Napisz' },
   { tab: 'history', label: 'Historia' },
   { tab: 'cash', label: 'Wpłata' },
   { tab: 'adjust', label: 'Korekta' },
@@ -73,6 +78,7 @@ export function ClientsView({
   slug,
   openClientId,
   signUpUrl,
+  firmName,
 }: {
   overview: ClientsOverview;
   debtorIds: string[];
@@ -80,6 +86,8 @@ export function ClientsView({
   openClientId: string | null;
   /** Strona, na której nowe pary zapisują się same (etap 4c). */
   signUpUrl: string;
+  /** Nazwa szkoły (domyślny temat maila do pary). */
+  firmName: string;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
@@ -186,6 +194,7 @@ export function ClientsView({
           slug={slug}
           defaultLimit={overview.defaultTrustedCreditLimit}
           pricing={overview}
+          firmName={firmName}
           onClose={close}
           onDone={done}
         />
@@ -234,6 +243,7 @@ function ClientDialog({
   slug,
   defaultLimit,
   pricing,
+  firmName,
   onClose,
   onDone,
 }: {
@@ -241,6 +251,7 @@ function ClientDialog({
   slug: string;
   defaultLimit: number;
   pricing: Pricing;
+  firmName: string;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -264,7 +275,9 @@ function ClientDialog({
         ))}
       </div>
       {tab === 'card' ? (
-        <ClientCard slug={slug} client={client} onEdit={() => setTab('details')} />
+        <ClientCard slug={slug} client={client} onEdit={() => setTab('details')} onWrite={() => setTab('message')} />
+      ) : tab === 'message' ? (
+        <MessageTab slug={slug} client={client} firmName={firmName} />
       ) : tab === 'history' ? (
         <HistoryList slug={slug} clientId={client.id} />
       ) : tab === 'cash' ? (
@@ -313,7 +326,17 @@ const weddingLabel = (date: string) => `${formatDate(new Date(`${date}T12:00:00Z
  * Karta pary: wszystko o parze w jednym miejscu. Lekcje na koncie i najbliższa lekcja, kontakt (telefon z SMS-em,
  * e-mail, Instagram), ślub i piosenka, notatki oraz zgłoszenia z formularzy (z arkusza szkoły) ze wszystkimi odpowiedziami.
  */
-function ClientCard({ slug, client, onEdit }: { slug: string; client: ClientSummary; onEdit: () => void }) {
+function ClientCard({
+  slug,
+  client,
+  onEdit,
+  onWrite,
+}: {
+  slug: string;
+  client: ClientSummary;
+  onEdit: () => void;
+  onWrite: () => void;
+}) {
   const [entries, setEntries] = useState<FormEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -372,7 +395,10 @@ function ClientCard({ slug, client, onEdit }: { slug: string; client: ClientSumm
           </>
         ) : null}
       </dl>
-      <p className="small">
+      <p className="small card-links">
+        <button type="button" className="link-button accent" onClick={onWrite}>
+          Napisz do pary ›
+        </button>
         <button type="button" className="link-button accent" onClick={onEdit}>
           Zmień dane pary ›
         </button>
@@ -413,6 +439,149 @@ function ClientCard({ slug, client, onEdit }: { slug: string; client: ClientSumm
             </details>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Wiadomość do pary (etap 7): przełącznik Mail / SMS.
+ *  * Mail wysyła aplikacja (z historią wysłanych maili poniżej).
+ *  * SMS idzie z telefonu osoby, która pisze (decyzja 29.11.2026, bez płatnej bramki): przycisk otwiera aplikację
+ *    Wiadomości z numerem pary i treścią wpisaną tutaj (treść jest opcjonalna, można ją napisać w telefonie).
+ */
+function MessageTab({ slug, client, firmName }: { slug: string; client: ClientSummary; firmName: string }) {
+  const email = client.email;
+  const phone = smsPhone(client.phone);
+  const [channel, setChannel] = useState<'email' | 'sms'>(!email && phone ? 'sms' : 'email');
+  const [subject, setSubject] = useState(`Wiadomość od: ${firmName}`);
+  const [body, setBody] = useState('');
+  const [result, setResult] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [history, setHistory] = useState<MessageHistoryItem[] | null>(null);
+  const [ios, setIos] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const load = async () => {
+    const loaded = await clientMessagesAction({ slug, clientId: client.id });
+    setHistory(loaded.ok ? loaded.messages : []);
+  };
+  useEffect(() => {
+    void load();
+    // iPhone zapisuje treść w linku SMS inaczej niż Android.
+    setIos(isAppleMobile(navigator.userAgent, navigator.maxTouchPoints));
+  }, [slug, client.id]); // historia tej pary: wczytujemy przy otwarciu i po każdym mailu
+
+  const send = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setResult(null);
+    startTransition(async () => {
+      const sent = await sendMessageAction({ slug, clientId: client.id, subject, body });
+      if (sent.ok) {
+        setBody('');
+        setResult({ kind: 'ok', text: `Wysłano maila na ${sent.recipient}.` });
+      } else {
+        setResult({ kind: 'error', text: sent.error });
+      }
+      await load();
+    });
+  };
+
+  return (
+    <div className="message-tab">
+      <div className="segmented message-channel" role="tablist" aria-label="Jak napisać">
+        <button type="button" role="tab" aria-selected={channel === 'email'} onClick={() => setChannel('email')} disabled={pending}>
+          Mail
+        </button>
+        <button type="button" role="tab" aria-selected={channel === 'sms'} onClick={() => setChannel('sms')} disabled={pending}>
+          SMS
+        </button>
+      </div>
+
+      {channel === 'email' ? (
+        <form onSubmit={send}>
+          <p className="muted small">
+            Do: {email ?? 'brak adresu'}
+            {email ? ' · odpowiedź pary przyjdzie na Twój adres' : ''}
+          </p>
+          <div className="form-grid">
+            <label htmlFor="message-subject">Temat</label>
+            <input id="message-subject" type="text" maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} required />
+            <label htmlFor="message-body" className="span-2">
+              Treść
+            </label>
+            <textarea
+              id="message-body"
+              className="span-2"
+              rows={6}
+              maxLength={5000}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              required
+            />
+          </div>
+          {email ? null : <p className="small muted">Para nie ma adresu e-mail. Dopisz go w zakładce „Dane” albo napisz SMS.</p>}
+          <div className="modal-actions">
+            <button type="submit" disabled={pending || !email || !body.trim()}>
+              {pending ? 'Wysyłam…' : 'Wyślij maila'}
+            </button>
+          </div>
+          {result ? (
+            <p className={result.kind === 'ok' ? 'notice' : 'alert'} role="status">
+              {result.text}
+            </p>
+          ) : null}
+        </form>
+      ) : (
+        <div>
+          <p className="muted small">Do: {phone ?? client.phone ?? 'brak numeru'} · SMS pójdzie z Twojego telefonu i numeru</p>
+          <div className="form-grid">
+            <label htmlFor="message-sms" className="span-2">
+              Treść <span className="muted small field-optional">(opcjonalnie, możesz ją też napisać w telefonie)</span>
+            </label>
+            <textarea id="message-sms" className="span-2" rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+          </div>
+          {phone ? null : (
+            <p className="small muted">
+              {client.phone
+                ? 'Numer pary nie wygląda na numer komórki (np. 600 100 200). Popraw go w zakładce „Dane”.'
+                : 'Para nie ma numeru telefonu. Dopisz go w zakładce „Dane” albo wyślij maila.'}
+            </p>
+          )}
+          <div className="modal-actions">
+            {phone ? (
+              <a className="button-link" href={smsHref(phone, body, ios)}>
+                Napisz SMS w telefonie
+              </a>
+            ) : (
+              <button type="button" disabled>
+                Napisz SMS w telefonie
+              </button>
+            )}
+          </div>
+          <p className="muted small">Otwiera aplikację Wiadomości z numerem pary. SMS zostaje w Twoim telefonie, nie w historii poniżej.</p>
+        </div>
+      )}
+
+      <h3>Wysłane maile</h3>
+      {history === null ? (
+        <p className="muted small">Wczytuję…</p>
+      ) : history.length === 0 ? (
+        <p className="muted small">Jeszcze nie wysłano żadnego maila.</p>
+      ) : (
+        <ul className="message-history">
+          {history.map((m) => (
+            <li key={m.id} className={`message-item ${m.status}`}>
+              <span className="small">
+                <strong>{m.channel === 'sms' ? 'SMS' : 'Mail'}</strong> · {m.whenLabel} · do {m.recipient}
+                {m.author ? ` · od ${m.author}` : ''}
+                {m.status === 'failed' ? ' · nie wysłano' : m.status === 'sending' ? ' · w trakcie' : ''}
+              </span>
+              {m.subject ? <strong className="small">{m.subject}</strong> : null}
+              <span className="message-body">{m.body}</span>
+              {m.error ? <span className="small negative">{m.error}</span> : null}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

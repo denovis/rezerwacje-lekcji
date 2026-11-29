@@ -63,6 +63,11 @@ Strona „Klienci” (przycisk nad kalendarzem); nieobecność w okienku lekcji 
 - [x] Pierwsze 2–4 miesiące za darmo, żeby sprawdzić, czy właścicielka będzie z aplikacji korzystać (decyzja 29.11.2026).
 - [ ] Propozycja darmowego wdrożenia na próbę (do potwierdzenia): aplikacja na darmowym serwerze Render, baza na darmowym planie Neon we Frankfurcie (darmowa baza Rendera wygasa po 30 dniach), maile przez darmowe Brevo, a darmowy cron (np. cron-job.org) co kilka minut budzi serwer, żeby nie zasypiał.
   - Do zrobienia w kodzie: rzadsze zadania w tle na darmowej bazie (np. co 30 minut, ustawiane zmienną środowiskową), strona do budzenia serwera bez zapytań do bazy, połączenie z bazą przez SSL, założenie szkoły i konta właścicielki na czystej bazie, kopia zapasowa bazy raz w tygodniu.
+  - Do zrobienia w kodzie (zauważone 29.11.2026): maile przez API Brevo (HTTPS) zamiast SMTP, bo darmowy Render od września 2025 blokuje porty SMTP; adres do odpowiedzi (Gmail szkoły) we wszystkich mailach z aplikacji, bo adres „Od” podmienia Brevo i odpowiedź pary by przepadła.
+  - Konta: Render, Neon i cron-job.org założone 29.11.2026, Brevo w trakcie (tylko maile, SMS-ów w Brevo nie kupujemy).
+  - Bazę na Neonie zakładamy naszymi migracjami i rolą `app_user`, a adresy bazy wpisujemy tylko w panelu Rendera. Gotowego polecenia z Neona („Set up this app on Neon”) nie używamy, bo zapisuje hasło bazy produkcyjnej w lokalnym `.env` (29.11.2026).
+  - Nadawca maili w Brevo: nazwa szkoły i jej adres na Gmailu (szkoła ma tylko Gmaila, 29.11.2026). Brevo pokazuje wtedy w polu „Od” nazwę szkoły z adresem technicznym Brevo zamiast Gmaila, a maile częściej trafiają do spamu. Na próbę, gdy maile dostaje głównie właścicielka, to wystarczy.
+  - [ ] Zanim pary zaczną dostawać maile z aplikacji: własna domena szkoły (kilkadziesiąt zł rocznie) uwierzytelniona w Brevo, np. rezerwacje@nazwaszkoly.pl; skrzynka w tej domenie nie jest potrzebna, odpowiedzi idą na Gmaila szkoły.
   - Po okresie próbnym: płatny serwer (orientacyjnie ok. 30 zł/mies., baza może zostać na darmowym planie) albo inny dostawca.
 - [ ] Dane par z arkusza właścicielki na Dysku Google (pary, kontakty, piosenki): przeniesienie do aplikacji, a na początku arkusz zostaje w użyciu i część danych uzupełniamy w nim, żeby właścicielka przyzwyczajała się do systemu (zgłoszone 24.11.2026). Zakres i sposób do ustalenia po obejrzeniu arkusza.
   - Dziś (stan 29.11.2026): para wypełnia formularz Tally, skrypt Google „Zaproszenia Tally” zapisuje zgłoszenie w arkuszu „Zgłoszenia i płatności” (zakładka zbiorcza i zakładka formularza ze wszystkimi odpowiedziami), przekierowuje do płatności Stripe, a po płatności zmienia status i wysyła zaproszenie.
@@ -138,13 +143,14 @@ Zgłoszone 11.11.2026 (wtedy na później), przeniesione do etapów 13.11.2026 n
 - [x] Commit i PR.
 - Limit przełożeń zostaje na później.
 
-### Etap 7. Wiadomość do pary: zaplanowane
+### Etap 7. Wiadomość do pary: gotowe (PR #15)
 
 Zgłoszone 13.11.2026.
 
-- [ ] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
-- [ ] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
-- [ ] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
+- [x] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
+- [x] Historia wysłanych maili przy parze (kto, kiedy, do kogo, treść).
+- [x] SMS z telefonu właścicielki albo instruktora, bez płatnej bramki (decyzja 29.11.2026, zamiast SMS-ów przez Brevo z 13.11.2026): „SMS” otwiera aplikację Wiadomości z numerem pary (i treścią, jeśli wpisana w aplikacji). SMS wychodzi z numeru osoby, która pisze, i zostaje w jej telefonie.
+- [x] Commit i PR.
 
 ### Etap 8. Kalendarz pary bez dziur: gotowe (PR #14)
 
@@ -169,7 +175,8 @@ Zgłoszone 24.11.2026.
 - Lista rezerwowa i otwieranie grafiku partiami.
 - Limit przełożeń na pakiet, ostrzeżenia po późnych odwołaniach, automatyczna utrata statusu zaufanego, potwierdzanie lekcji.
 - Ważność pakietów.
-- Automatyczne SMS-y (np. przypomnienia SMS-em; ręczna wiadomość do pary to etap 7), synchronizacja z Google Calendar, vouchery, eksport do Excela albo na endpoint.
+- Automatyczne SMS-y (np. przypomnienia SMS-em) wymagają płatnej bramki SMS; właściciel na razie nie chce za nią płacić (29.11.2026). Ręczny SMS do pary idzie z telefonu (etap 7).
+- Synchronizacja z Google Calendar, vouchery, eksport do Excela albo na endpoint.
 - Nadpisywanie reguł grafiku dla instruktora albo usługi.
 - Dostęp do panelu (zauważone w etapie 3b): dodawanie administratorów i odbieranie roli. Wyłączony instruktor albo instruktor bez adresu e-mail zachowuje rolę w firmie, ale nie widzi już żadnych lekcji.
 - Klienci (zauważone w etapie 3c): dodanie nowej pary prosto z okienka „Nowa lekcja” w kalendarzu; oznaczanie nieobecności przez instruktora na jego lekcjach; ukrywanie par, które skończyły kurs (tabela `clients` nie ma jeszcze flagi `active`).

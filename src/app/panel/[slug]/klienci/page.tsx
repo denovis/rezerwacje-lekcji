@@ -43,6 +43,7 @@ export default async function ClientsPage({
         slug={slug}
         openClientId={open}
         signUpUrl={new URL(`/zapisy/${slug}`, server().baseUrl).toString()}
+        firmName={firm.name}
       />
 
       <footer className="panel-foot">

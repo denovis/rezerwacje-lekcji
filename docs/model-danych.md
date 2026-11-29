@@ -1,6 +1,6 @@
 # Model danych
 
-Źródło prawdy: migracje w [`db/migrations`](../db/migrations) — `0001_init.sql` (dane firm), `0002_logowanie.sql` (logowanie) , `0003_ustawienia_grafiku.sql` (flagi `active` godzin pracy i wyjątków, etap 3b) , `0004_maile.sql` (maile z zadań w tle, etap 5b) , `0005_przesuwanie.sql` (termin lekcji w kluczu maili, etap 6) i `0006_karta_pary.sql` (Instagram, piosenka i zgłoszenia z formularzy, etap 9). Reguły z tego dokumentu sprawdzają testy w [`db/tests`](../db/tests) i [`src/lib`](../src/lib).
+Źródło prawdy: migracje w [`db/migrations`](../db/migrations) — `0001_init.sql` (dane firm), `0002_logowanie.sql` (logowanie) , `0003_ustawienia_grafiku.sql` (flagi `active` godzin pracy i wyjątków, etap 3b) , `0004_maile.sql` (maile z zadań w tle, etap 5b) , `0005_przesuwanie.sql` (termin lekcji w kluczu maili, etap 6), `0006_karta_pary.sql` (Instagram, piosenka i zgłoszenia z formularzy, etap 9) i `0007_wiadomosci.sql` (wiadomości do par, etap 7). Reguły z tego dokumentu sprawdzają testy w [`db/tests`](../db/tests) i [`src/lib`](../src/lib).
 
 ```mermaid
 erDiagram
@@ -19,6 +19,7 @@ erDiagram
   instructors ||--o{ bookings : "rezerwacje"
   clients ||--o{ bookings : "rezerwacje"
   clients ||--o{ client_form_entries : "zgłoszenia z formularzy"
+  clients ||--o{ client_messages : "wiadomości od szkoły"
   services ||--o{ bookings : "rodzaj lekcji"
   payments |o--o{ bookings : "pierwsza lekcja"
   clients ||--o{ credit_entries : "historia lekcji"
@@ -42,6 +43,7 @@ erDiagram
 | `auth_verifications` | jednorazowe tokeny z linków w mailach | globalna, bez RLS; tylko skrót tokenu, nigdy token wprost |
 | `memberships` | rola użytkownika w firmie: `owner`, `admin`, `instructor` | użytkownik widzi własne role we wszystkich firmach |
 | `clients` | klient firmy (dla szkoły pierwszego tańca: para), status i limit, kontakt, Instagram, data ślubu, piosenka | limit > 0 tylko dla `trusted`; e-mail unikalny w firmie |
+| `client_messages` | wiadomości szkoły do pary: kanał (mail albo SMS), adres albo numer, temat, treść, kto wysłał, czy doszło do wysyłki i błąd | wiersz przed wysyłką, potem „wysłano” albo „nie wysłano”; bez kasowania |
 | `client_form_entries` | zgłoszenia pary z formularzy (Tally, przez arkusz szkoły): nazwa formularza, wszystkie odpowiedzi, stan płatności z arkusza | jedno zgłoszenie (ID z Tally) raz w firmie; bez kasowania |
 | `instructors` | instruktorzy; opcjonalnie konto logowania (`user_id`), z którym instruktor widzi swoje lekcje | wyłączamy (`active`), nie kasujemy; jedno konto to najwyżej jeden instruktor w firmie |
 | `availability_rules` | stałe godziny pracy w tygodniu, w czasie lokalnym firmy, od `valid_from` do `valid_to` | 1 = poniedziałek; zmiana „od dnia” kończy stare godziny (`valid_to`), a zastąpione zaplanowane wyłącza (`active`) |
