@@ -96,7 +96,9 @@ export interface BookingRow {
   status: BookingStatus;
   clientId: string;
   clientName: string;
+  instructorId: string;
   instructorName: string;
+  serviceId: string;
   serviceName: string;
   /** Czeka na płatność do tej chwili (pending_payment). */
   holdExpiresAt: Date | null;
@@ -143,7 +145,9 @@ export function listBookings(db: Database, ctx: FirmContext, filter: BookingFilt
         'b.status',
         'b.clientId',
         'c.displayName as clientName',
+        'b.instructorId',
         'i.name as instructorName',
+        'b.serviceId',
         's.name as serviceName',
         'b.holdExpiresAt',
         'p.amountCents as paymentAmountCents',

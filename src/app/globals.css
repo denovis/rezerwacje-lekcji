@@ -1240,3 +1240,54 @@ textarea {
   margin-bottom: 14px;
   overflow-wrap: anywhere;
 }
+
+/* Przeciąganie lekcji w kalendarzu (etap 6). Przesuwalna lekcja nie przewija strony palcem,
+   żeby dało się ją przeciągnąć; resztę siatki przewija się jak zwykle. */
+.cal-event.lesson.movable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cal-scroll.dragging,
+.cal-scroll.dragging * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cal-event.lesson.drag-source {
+  opacity: 0.35;
+}
+
+.cal-event.drag-ghost {
+  z-index: 3;
+  pointer-events: none;
+  border: 2px dashed var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+.cal-event.drag-ghost.invalid {
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+
+/* Okienko „Przenieś”: skąd przenosimy i wybrany wolny termin. */
+.move-from {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.move-options {
+  margin: 8px 0 4px;
+}
+
+.slot-chip[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}

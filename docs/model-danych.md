@@ -1,6 +1,6 @@
 # Model danych
 
-Źródło prawdy: migracje w [`db/migrations`](../db/migrations) — `0001_init.sql` (dane firm), `0002_logowanie.sql` (logowanie) , `0003_ustawienia_grafiku.sql` (flagi `active` godzin pracy i wyjątków, etap 3b) i `0004_maile.sql` (maile z zadań w tle, etap 5b). Reguły z tego dokumentu sprawdzają testy w [`db/tests`](../db/tests) i [`src/lib`](../src/lib).
+Źródło prawdy: migracje w [`db/migrations`](../db/migrations) — `0001_init.sql` (dane firm), `0002_logowanie.sql` (logowanie) , `0003_ustawienia_grafiku.sql` (flagi `active` godzin pracy i wyjątków, etap 3b) , `0004_maile.sql` (maile z zadań w tle, etap 5b) i `0005_przesuwanie.sql` (termin lekcji w kluczu maili, etap 6). Reguły z tego dokumentu sprawdzają testy w [`db/tests`](../db/tests) i [`src/lib`](../src/lib).
 
 ```mermaid
 erDiagram
@@ -51,7 +51,7 @@ erDiagram
 | `credit_entries` | historia lekcji klienta; saldo = suma | tylko dopisywanie; płatność dopisuje raz, rezerwacja zdejmuje raz i zwraca najwyżej raz |
 | `client_balances` (widok) | saldo każdego klienta | podlega RLS czytającego (`security_invoker`) |
 | `audit_log` | kto co zrobił (gotówka, zmiana statusu) | tylko dopisywanie |
-| `email_notifications` | maile z zadań w tle: przypomnienia o lekcjach i alerty dla szkoły; adresat, stan, liczba prób, ostatni błąd | ten sam mail do tej samej osoby najwyżej raz (unikalny klucz); bez kasowania |
+| `email_notifications` | maile z zadań w tle: przypomnienia o lekcjach, zmiany terminu i alerty dla szkoły; adresat, termin lekcji (`subject_at`), stan, liczba prób, ostatni błąd | ten sam mail o tym samym terminie do tej samej osoby najwyżej raz (unikalny klucz `NULLS NOT DISTINCT`); bez kasowania |
 
 ## Rezerwacje i nakładanie się terminów
 
@@ -68,6 +68,8 @@ Rezerwacja w aplikacji ([`src/lib/bookings.ts`](../src/lib/bookings.ts), funkcja
 3. Dla klienta: sprawdzenie, czy termin jest na liście wolnych terminów (`freeSlots` z [`src/lib/slots.ts`](../src/lib/slots.ts)).
 4. Sprawdzenie salda: saldo − koszt usługi ≥ −`credit_limit`.
 5. Wstawienie rezerwacji (`confirmed`, `blocks_until` = koniec + `buffer_minutes`) i wpisu `booking` w `credit_entries`. Gdy ktoś w tej samej chwili zajął termin, `EXCLUDE` odrzuca rezerwację (kod `23P01`).
+
+Przesunięcie (`moveBooking`, etap 6) blokuje wiersz rezerwacji, zwalnia wygasłe blokady instruktora nowego terminu i zmienia `starts_at`, `ends_at` i `blocks_until` (oraz czasem `instructor_id`) tej samej rezerwacji; `EXCLUDE` odrzuca termin nachodzący na inną lekcję.
 
 Odwołanie (`cancelBooking`) blokuje wiersz rezerwacji, zmienia status na `cancelled` albo `late_cancelled` i przy odwołaniu w terminie dopisuje `booking_refund`.
 

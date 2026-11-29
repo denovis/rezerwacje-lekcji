@@ -13,7 +13,7 @@ export type ClientStatus = "new" | "regular" | "trusted";
 
 export type CreditReason = "adjustment" | "booking" | "booking_refund" | "purchase";
 
-export type EmailKind = "client_registered" | "late_payment" | "lesson_reminder";
+export type EmailKind = "client_registered" | "late_payment" | "lesson_moved" | "lesson_reminder";
 
 export type EmailStatus = "failed" | "sending" | "sent";
 
@@ -175,6 +175,7 @@ export interface EmailNotifications {
   recipient: string;
   sentAt: Timestamp | null;
   status: Generated<EmailStatus>;
+  subjectAt: Timestamp | null;
   updatedAt: Generated<Timestamp>;
 }
 

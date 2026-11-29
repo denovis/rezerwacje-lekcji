@@ -1,6 +1,6 @@
 # Decyzje projektu
 
-Wersja 0.10 z 13.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
+Wersja 0.11 z 13.11.2026. To żywy dokument: gdy zmienia się decyzja, zmieniamy ją tutaj w tym samym PR co kod.
 
 ## 1. Produkt
 
@@ -121,8 +121,8 @@ Wszystkie powyższe przykłady są testami w `src/lib/slots.test.ts`. Doprecyzow
 ### Kalendarz w panelu
 
 - Panel firmy to jedna strona z kalendarzem tygodniowym: siatka godzin jak w Google Calendar albo lista dni (przełącznik „Kalendarz / Lista”).
-- Klient widzi saldo, najbliższą lekcję, swoje lekcje i wolne terminy. Rezerwuje kliknięciem w wolny termin i potwierdzeniem w okienku, a odwołuje kliknięciem w swoją lekcję. Strona się nie przeładowuje, a wynik pokazuje dymek na dole ekranu.
-- Szkoła widzi lekcje wszystkich klientów. Wpisuje lekcję kliknięciem w wolny termin albo w puste miejsce w siatce (także poza godzinami pracy) i wybiera klienta w tym samym okienku.
+- Klient widzi saldo, najbliższą lekcję, swoje lekcje i wolne terminy. Rezerwuje kliknięciem w wolny termin i potwierdzeniem w okienku, a odwołuje kliknięciem w swoją lekcję. Swoją lekcję przeciąga na wolny termin (etap 6). Strona się nie przeładowuje, a wynik pokazuje dymek na dole ekranu.
+- Szkoła widzi lekcje wszystkich klientów. Wpisuje lekcję kliknięciem w wolny termin albo w puste miejsce w siatce (także poza godzinami pracy) i wybiera klienta w tym samym okienku. Lekcję przeciąga na inną godzinę albo dzień, także na białe pola poza godzinami pracy (etap 6).
 - W tym samym okienku szkoła przełącza „Lekcja / Wolne / Dodatkowe godziny” i wpisuje urlop, wolne albo dodatkowe godziny instruktora. Wolne widać w siatce jako szary pas, a dodatkowe godziny jako pas z kreską z boku. Kliknięcie pasa pokazuje szczegóły i pozwala go odwołać. Gdy szkoła ma kilku instruktorów, klikalna jest tylko etykieta pasa, żeby wolne jednej osoby nie zasłaniało dnia pozostałym.
 - Instruktor z kontem logowania (adres e-mail wpisany przy instruktorze) widzi ten sam kalendarz tylko ze swoimi lekcjami, tylko do podglądu: bez wolnych terminów, rezerwacji i odwołań. Siatka obejmuje jego godziny pracy i lekcje. Osoba, która jest w firmie i klientem, i instruktorem, widzi kalendarz klienta.
 
@@ -186,6 +186,19 @@ Nowa para zapisuje się sama na stronie zapisów szkoły: `/zapisy/<adres szkoł
 - **Każda szkoła ma stronę zapisów** (bez wyłącznika). Strona jest dostępna tylko pod adresem, który szkoła sama komuś poda. Wyłącznik zapisów w ustawieniach jest w planie na później.
 - Zapis trafia do dziennika (`audit_log`, `client.registered`), a szkoła dostaje o nowej parze maila (etap 5b).
 
+### Przesuwanie lekcji (etap 6)
+
+Lekcję przesuwa się przeciągnięciem kafelka w kalendarzu (myszą albo palcem) albo przyciskiem „Przenieś na inny termin” w okienku lekcji (w widoku listy i gdy nowy termin jest w innym tygodniu). Zasady pilnuje `moveBooking` w `src/lib/bookings.ts`.
+
+- **Co się zmienia:** tylko termin (i czasem instruktor) tej samej rezerwacji. Długość lekcji i przerwa po niej zostają jak przy rezerwacji, a saldo i historia pary bez zmian. Przesunięcie trafia do dziennika (`booking.moved`: skąd, dokąd, kto).
+- **Szkoła** (właściciel, admin) przesuwa każdą zarezerwowaną lekcję, która się jeszcze nie zaczęła, na dowolną przyszłą godzinę, także na białe pola poza godzinami pracy, byle lekcja nie nachodziła na inną lekcję tego instruktora. W okienku może też zmienić instruktora.
+- **Para** przesuwa swoją lekcję tylko na wolny termin z reguł grafiku (przy przeciąganiu lekcja „wskakuje” na wolny termin pod palcem) i tylko do terminu odwołania, tak jak odwołanie ze zwrotem (decyzja 13.11.2026). Później może to zrobić już tylko szkoła; inaczej para omijałaby przepadek lekcji przy późnym odwołaniu. Przy liczeniu wolnych terminów przesuwana lekcja nie zajmuje miejsca, więc da się ją przesunąć o chwilę.
+- **Bez przesuwania:** lekcje odwołane, odbyte, z nieobecnością i czekające na płatność, lekcje, które już się zaczęły, oraz kalendarz instruktora (tylko do podglądu).
+- **Potwierdzenie:** po upuszczeniu okienko pokazuje stary i nowy termin i dopiero „Przenieś” zapisuje zmianę. Upuszczenie w miejscu, gdzie nie wolno (przeszłość, zajęta godzina, dla pary poza wolnym terminem), nic nie robi, a cień lekcji jest wtedy czerwony.
+- **Mail do pary:** gdy lekcję przesunie szkoła, para dostaje maila „Zmiana terminu lekcji” z nowym i poprzednim terminem (decyzja 13.11.2026; zadania w tle, w ciągu minuty). Przy kilku przesunięciach z rzędu mail idzie o ostatnim terminie. Przesunięcie przez samą parę nie wysyła maila.
+- **Przypomnienie** dotyczy konkretnego terminu: po przesunięciu przychodzi jeszcze raz, już o nowym terminie.
+- Limit przełożeń na pakiet jest w planie na później.
+
 ### Zadania w tle (etap 5a)
 
 Serwer aplikacji sam zmienia statusy, które zależą od upływu czasu: od razu po starcie, potem co minutę. Zasady pilnuje `src/lib/background.ts`.
@@ -215,7 +228,7 @@ Po zmianach statusów zadania w tle wysyłają maile każdej firmy. Zasady pilnu
   - płatność, która dotarła po zwolnieniu terminu (`payment.late`): kto, ile, za jaką lekcję, z linkiem do pary na stronie Klienci;
   - nowa para, która zapisała się sama (`client.registered`): nazwa, e-mail, telefon, data ślubu, z linkiem do pary.
   - Tylko o zdarzeniach z ostatnich 7 dni, żeby po długiej przerwie w działaniu aplikacji nie zasypać szkoły starymi alertami.
-- **Każdy mail najwyżej raz na adresata.** Zanim mail wyjdzie, powstaje jego wiersz w `email_notifications` (rodzaj, czego dotyczy, adresat, stan, liczba prób, ostatni błąd). Unikalny klucz nie wpuści drugiego takiego samego maila, także z drugiego procesu.
+- **Każdy mail najwyżej raz na adresata.** Zanim mail wyjdzie, powstaje jego wiersz w `email_notifications` (rodzaj, czego dotyczy, adresat, termin lekcji, stan, liczba prób, ostatni błąd). Unikalny klucz nie wpuści drugiego takiego samego maila, także z drugiego procesu. Przypomnienie i zmiana terminu są w kluczu razem z terminem lekcji (etap 6), więc po przesunięciu lekcji przychodzą jeszcze raz.
   - Nieudana wysyłka (np. serwer SMTP nie odpowiada) zostaje jako `failed` z błędem. Kolejne przebiegi próbują ponownie, razem najwyżej 5 razy, o ile mail jest jeszcze aktualny (np. lekcja się nie zaczęła).
   - Gdy serwer padnie w trakcie wysyłki, wiersz zostaje jako `sending` i mail nie wychodzi drugi raz: wolimy jeden brakujący mail niż dwa takie same.
 - Lokalnie wszystkie maile łapie Mailpit (http://localhost:8025). Żeby wychodziły naprawdę, wystarczy SMTP Brevo w `SMTP_URL` (część „Technologia”).
@@ -283,3 +296,5 @@ Etapy z listą rzeczy do zrobienia i stanem każdego z nich są w [plan.md](plan
 3. Kalendarz i rezerwacje (3a) — gotowe (PR #3), ustawienia grafiku w panelu (3b) — gotowe (PR #4), klienci w panelu (3c) — gotowe (PR #5).
 4. Płatności: ceny, pakiety i gotówka (4a) — gotowe (PR #6), płatności online przez Stripe (4b) — gotowe (PR #7), samodzielna rejestracja nowej pary (4c) — gotowe (PR #8).
 5. Zadania w tle (5a) — gotowe (PR #9), maile: przypomnienia i alerty dla szkoły (5b) — gotowe (PR #10).
+6. Przesuwanie lekcji przeciąganiem — gotowe (PR #11).
+7. Wiadomość do pary (mail albo SMS).

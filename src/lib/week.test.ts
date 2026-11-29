@@ -110,6 +110,17 @@ describe('Kalendarz tygodniowy', () => {
     expect(await cancelAt(at('16:10'))).toBeNull();
   });
 
+  it('para może przeciągnąć swoją lekcję do terminu odwołania, a szkoła każdą zarezerwowaną lekcję do jej początku', async () => {
+    const coupleMove = async (now: Date) => (await loadWeek(db, asAnna, { week: MONDAY, now }))?.lessons[0]?.move;
+    expect(await coupleMove(NOW)).toEqual({ until: '10 stycznia, godz. 16:00' });
+    expect(await coupleMove(at('10:00'))).toBeNull();
+
+    const staffMove = async (now: Date) =>
+      (await loadWeek(db, staff, { week: MONDAY, now }))?.lessons.filter((l) => l.date === MONDAY).map((l) => l.move);
+    expect(await staffMove(at('10:00'))).toEqual([{ until: null }, { until: null }]);
+    expect(await staffMove(at('16:10'))).toEqual([null, { until: null }]);
+  });
+
   it('szkoła widzi w kalendarzu lekcje wszystkich klientów i wybiera klienta z listy z saldem', async () => {
     const week = await loadWeek(db, staff, { week: MONDAY, now: NOW });
     expect(week?.isStaff).toBe(true);
@@ -147,7 +158,7 @@ describe('Kalendarz tygodniowy', () => {
     expect(await loadWeek(db, asInstructor, { week: MONDAY, now: NOW })).toBeNull();
   });
 
-  it('instruktor widzi w kalendarzu tylko lekcje, które prowadzi: bez wolnych terminów i bez odwoływania', async () => {
+  it('instruktor widzi w kalendarzu tylko lekcje, które prowadzi: bez wolnych terminów, bez odwoływania i przeciągania', async () => {
     const { basia, ctx } = await instructorWithAccount('Basia');
     const week = await loadWeek(db, ctx, { week: OTHER_WEEK, now: NOW });
 
@@ -155,6 +166,7 @@ describe('Kalendarz tygodniowy', () => {
     expect(week?.isStaff).toBe(false);
     expect(week?.lessons.map((l) => [l.timeLabel, l.clientName, l.instructorName])).toEqual([['17:00–17:45', 'Anna i Piotr', 'Basia']]);
     expect(week?.lessons[0]?.cancel).toBeNull();
+    expect(week?.lessons[0]?.move).toBeNull();
     expect(week?.slots).toEqual([]);
     expect([week?.service, week?.services, week?.clients]).toEqual([null, [], []]);
     expect(week?.upcoming).toMatchObject({ count: 1, nextWeek: OTHER_WEEK });

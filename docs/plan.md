@@ -107,13 +107,32 @@ Wymaga etapu 5a (maile wysyłają zadania w tle).
 - [x] Mail do szkoły o nowej parze, która zapisała się sama (dopisane w etapie 4c).
 - [x] Commit i PR.
 
+### Etap 6. Przesuwanie lekcji przeciąganiem: gotowe (PR #11)
+
+Zgłoszone 11.11.2026 (wtedy na później), przeniesione do etapów 13.11.2026 na prośbę właściciela.
+
+- [x] Szkoła przeciąga kafelek lekcji w kalendarzu na inny termin, także na białe pola (poza godzinami pracy), byle lekcja nie nachodziła na inną lekcję instruktora.
+- [x] Para przeciąga swoją lekcję w kalendarzu na inny wolny termin.
+- [x] Przeciąganie działa także na telefonie (dotykiem) i w widoku listy jest zastępcze „Przenieś” w okienku lekcji (tam też przeniesienie do innego tygodnia).
+- [x] Para przesuwa lekcję tylko do terminu odwołania (jak odwołanie ze zwrotem); później tylko szkoła (decyzja 13.11.2026).
+- [x] Gdy szkoła przesunie lekcję pary, para dostaje maila ze starym i nowym terminem (decyzja 13.11.2026), a przypomnienie przychodzi o nowym terminie.
+- [x] Commit i PR.
+- Limit przełożeń zostaje na później.
+
+### Etap 7. Wiadomość do pary: zaplanowane
+
+Zgłoszone 13.11.2026.
+
+- [ ] Szkoła klika parę (strona Klienci albo okienko lekcji) i pisze do niej wiadomość; przełącznik „Mail / SMS”.
+- [ ] Historia wysłanych wiadomości przy parze (kto, kiedy, którym kanałem, treść).
+- [ ] SMS przez Brevo (decyzja 13.11.2026: ten sam dostawca co maile; płatne konto zakłada właściciel). Bez klucza Brevo działa tylko mail, a przełącznik SMS jest wyłączony z dopiskiem.
+
 ## Na później (po wersji 1)
 
-- **Przesuwanie lekcji przeciąganiem** (zgłoszone 11.11.2026): kafelek lekcji w kalendarzu przeciągasz w inne miejsce i lekcja zmienia termin. Do ustalenia: czy para też może przesuwać swoje lekcje, czy wolno przesunąć lekcję po terminie odwołania i czy przesunięcie liczy się do limitu przełożeń.
 - Lista rezerwowa i otwieranie grafiku partiami.
 - Limit przełożeń na pakiet, ostrzeżenia po późnych odwołaniach, automatyczna utrata statusu zaufanego, potwierdzanie lekcji.
 - Ważność pakietów.
-- SMS, synchronizacja z Google Calendar, vouchery, eksport do Excela albo na endpoint.
+- Automatyczne SMS-y (np. przypomnienia SMS-em; ręczna wiadomość do pary to etap 7), synchronizacja z Google Calendar, vouchery, eksport do Excela albo na endpoint.
 - Nadpisywanie reguł grafiku dla instruktora albo usługi.
 - Dostęp do panelu (zauważone w etapie 3b): dodawanie administratorów i odbieranie roli. Wyłączony instruktor albo instruktor bez adresu e-mail zachowuje rolę w firmie, ale nie widzi już żadnych lekcji.
 - Klienci (zauważone w etapie 3c): dodanie nowej pary prosto z okienka „Nowa lekcja” w kalendarzu; oznaczanie nieobecności przez instruktora na jego lekcjach; ukrywanie par, które skończyły kurs (tabela `clients` nie ma jeszcze flagi `active`).

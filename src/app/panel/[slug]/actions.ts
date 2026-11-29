@@ -3,7 +3,16 @@
 // a wynik (powodzenie albo komunikat po polsku) pokazuje bez przechodzenia na inną stronę.
 // Każda akcja sama sprawdza logowanie i dostęp do firmy; zasady rezerwacji pilnuje src/lib/bookings.ts.
 import { revalidatePath } from 'next/cache';
-import { bookingErrorMessage, bookLesson, BookingError, cancelBooking, type FirmContext } from '../../../lib/bookings';
+import {
+  bookingErrorMessage,
+  bookLesson,
+  BookingError,
+  cancelBooking,
+  listFreeSlots,
+  moveBooking,
+  type FirmContext,
+} from '../../../lib/bookings';
+import { formatTime } from '../../../lib/format';
 import { firmTimeZone } from '../../../lib/calendar';
 import { openCheckout } from '../../../lib/checkout';
 import { findMyFirm } from '../../../lib/firms';
@@ -90,5 +99,84 @@ export async function cancelAction(input: { slug: string; bookingId: string }): 
     throw err;
   } finally {
     revalidatePath(`/panel/${slug}`);
+  }
+}
+
+export interface MoveInput {
+  slug: string;
+  bookingId: string;
+  /** Wolny termin z kalendarza (ISO)… */
+  startsAt?: string;
+  /** …albo, dla szkoły, dowolny dzień i godzina w czasie lokalnym firmy. */
+  date?: string;
+  time?: string;
+  /** Instruktor nowego terminu (wolny termin innego instruktora); domyślnie ten sam. */
+  instructorId?: string;
+}
+
+/** Przesunięcie lekcji: przeciągnięcie w kalendarzu albo „Przenieś” w okienku lekcji. */
+export async function moveAction(input: MoveInput): Promise<ActionResult> {
+  const slug = text(input?.slug);
+  const ctx = await firmContext(slug);
+  if (!ctx) return failure('not_allowed');
+  const bookingId = text(input.bookingId);
+  if (!UUID.test(bookingId)) return failure('booking_not_found');
+  const instructorId = input.instructorId === undefined ? undefined : text(input.instructorId);
+  if (instructorId !== undefined && !UUID.test(instructorId)) return failure('invalid_request');
+
+  let startsAt: Date;
+  if (input.startsAt !== undefined) {
+    startsAt = new Date(text(input.startsAt));
+  } else {
+    const [date, time] = [text(input.date), text(input.time)];
+    if (!isLocalDate(date) || !TIME.test(time)) return failure('invalid_time');
+    startsAt = new Date(localToInstant(date, timeToMinutes(time), await firmTimeZone(server().db, ctx)));
+  }
+  if (Number.isNaN(startsAt.getTime())) return failure('invalid_time');
+
+  try {
+    await moveBooking(server().db, ctx, { bookingId, startsAt, instructorId });
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof BookingError) return failure(err.code);
+    throw err;
+  } finally {
+    revalidatePath(`/panel/${slug}`);
+  }
+}
+
+export interface MoveOption {
+  startsAt: string;
+  /** Np. „17:30”. */
+  timeLabel: string;
+  instructorId: string;
+  instructorName: string;
+}
+
+/** Wolne terminy jednego dnia dla usługi przesuwanej lekcji (okienko „Przenieś” u pary). */
+export async function moveOptionsAction(input: {
+  slug: string;
+  serviceId: string;
+  date: string;
+}): Promise<{ ok: true; options: MoveOption[] } | { ok: false; error: string }> {
+  const ctx = await firmContext(text(input?.slug));
+  if (!ctx) return failure('not_allowed') as { ok: false; error: string };
+  const [serviceId, date] = [text(input.serviceId), text(input.date)];
+  if (!UUID.test(serviceId) || !isLocalDate(date)) return failure('invalid_request') as { ok: false; error: string };
+  try {
+    const db = server().db;
+    const [slots, timeZone] = await Promise.all([listFreeSlots(db, ctx, { serviceId, from: date, to: date }), firmTimeZone(db, ctx)]);
+    return {
+      ok: true,
+      options: slots.map((s) => ({
+        startsAt: s.startsAt.toISOString(),
+        timeLabel: formatTime(s.startsAt, timeZone),
+        instructorId: s.instructorId,
+        instructorName: s.instructorName,
+      })),
+    };
+  } catch (err) {
+    if (err instanceof BookingError) return failure(err.code) as { ok: false; error: string };
+    throw err;
   }
 }
