@@ -110,6 +110,20 @@ describe('Kalendarz tygodniowy', () => {
     expect(await cancelAt(at('16:10'))).toBeNull();
   });
 
+  it('para widzi w kalendarzu terminy innych par jako „zajęte”, bez nazwisk; szkoła widzi zamiast tego lekcje', async () => {
+    const coupleWeek = await loadWeek(db, asAnna, { week: MONDAY, now: NOW });
+    expect(coupleWeek?.busy.map((b) => [b.date, b.start, b.end, b.instructorName])).toEqual([
+      [MONDAY, 17 * 60 + 30, 18 * 60 + 15, 'Ola'],
+      ['2027-01-16', 12 * 60, 12 * 60 + 45, 'Ola'],
+    ]);
+    // Żadnych danych innej pary: tylko czas i instruktor.
+    expect(Object.keys(coupleWeek!.busy[0]!).sort()).toEqual(['date', 'end', 'instructorName', 'key', 'start']);
+    expect(coupleWeek?.lessons.map((l) => l.clientId)).toEqual([anna]);
+
+    const staffWeek = await loadWeek(db, staff, { week: MONDAY, now: NOW });
+    expect(staffWeek?.busy).toEqual([]);
+  });
+
   it('para może przeciągnąć swoją lekcję do terminu odwołania, a szkoła każdą zarezerwowaną lekcję do jej początku', async () => {
     const coupleMove = async (now: Date) => (await loadWeek(db, asAnna, { week: MONDAY, now }))?.lessons[0]?.move;
     expect(await coupleMove(NOW)).toEqual({ until: '10 stycznia, godz. 16:00' });

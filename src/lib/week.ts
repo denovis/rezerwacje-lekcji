@@ -7,9 +7,11 @@ import {
   activePackages,
   firmOverview,
   listBookings,
+  listBusyTimes,
   listClients,
   listExceptions,
   type BookingRow,
+  type BusyRow,
   type ClientListItem,
   type ExceptionRow,
   type FirmOverview,
@@ -32,6 +34,7 @@ import { canMarkNoShow } from './clients';
 import { periodLabel } from './schedule-setup';
 import {
   gridRange,
+  type CalendarBusy,
   type CalendarException,
   type CalendarLesson,
   type CalendarSlot,
@@ -89,7 +92,7 @@ export async function loadWeek(db: Database, ctx: FirmContext, query: WeekQuery 
     to: new Date(localToInstant(addDays(weekEnd, 1), 0, timeZone)),
   };
 
-  const [bookings, openSlots, clients, upcoming, workHours, exceptionRows] = await Promise.all([
+  const [bookings, openSlots, clients, upcoming, workHours, exceptionRows, busyRows] = await Promise.all([
     listBookings(db, ctx, { clientId: overview.isStaff ? undefined : clientId, asInstructor, ...weekRange }),
     service ? listFreeSlots(db, ctx, { serviceId: service.id, from: weekStart, to: weekEnd, now }) : Promise.resolve<OpenSlot[]>([]),
     overview.isStaff ? listClients(db, ctx) : Promise.resolve<ClientListItem[]>([]),
@@ -99,6 +102,8 @@ export async function loadWeek(db: Database, ctx: FirmContext, query: WeekQuery 
     // Instruktor widzi siatkę dopasowaną do swoich godzin pracy.
     workHoursRange(db, ctx, today, asInstructor ? overview.instructor?.id : undefined),
     overview.isStaff ? listExceptions(db, ctx, weekRange) : Promise.resolve<ExceptionRow[]>([]),
+    // Para widzi też terminy zajęte przez inne pary (bez nazwisk); szkoła i tak widzi wszystkie lekcje.
+    overview.client && !overview.isStaff ? listBusyTimes(db, ctx, { ...weekRange, now }) : Promise.resolve<BusyRow[]>([]),
   ]);
   const packages = overview.client && query.onlinePayments ? await activePackages(db, ctx) : [];
 
@@ -173,6 +178,17 @@ export async function loadWeek(db: Database, ctx: FirmContext, query: WeekQuery 
     };
   });
 
+  const busy = busyRows.map((row): CalendarBusy => {
+    const date = localDateOf(row.startsAt.getTime(), timeZone);
+    return {
+      key: `${row.instructorId}|${row.startsAt.toISOString()}`,
+      date,
+      start: minutesInDay(row.startsAt, date, timeZone),
+      end: minutesInDay(row.endsAt, date, timeZone),
+      instructorName: row.instructorName,
+    };
+  });
+
   // Wpis na kilka dni (np. urlop) to osobny blok w każdym dniu tygodnia, którego dotyczy.
   const exceptions: CalendarException[] = [];
   for (const row of exceptionRows) {
@@ -224,6 +240,7 @@ export async function loadWeek(db: Database, ctx: FirmContext, query: WeekQuery 
     range: gridRange(workHours, [
       ...lessons.filter((l) => l.blocksCalendar),
       ...slots,
+      ...busy,
       ...exceptions.filter((e) => e.kind === 'extra'),
     ]),
     isStaff: overview.isStaff,
@@ -261,6 +278,7 @@ export async function loadWeek(db: Database, ctx: FirmContext, query: WeekQuery 
     service,
     lessons,
     slots,
+    busy,
     exceptions,
   };
 }
