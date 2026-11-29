@@ -1,4 +1,5 @@
-// Zadania w tle (etap 5a). Uruchamia je serwer aplikacji co minutę (src/instrumentation.ts),
+// Zadania w tle (etap 5a). Uruchamia je serwer aplikacji co minutę, a na serwerze z darmową bazą rzadziej
+// (BACKGROUND_INTERVAL_MINUTES, src/instrumentation.ts),
 // a po starcie od razu nadrabia to, co wypadło, gdy aplikacja nie działała.
 //
 // Zasady (docs/decyzje.md, „Zadania w tle”):
@@ -187,7 +188,7 @@ interface Running {
 const store = globalThis as typeof globalThis & { __rezerwacjeZadaniaWTle?: Running };
 
 /**
- * Uruchamia zadania w tle w tym procesie: od razu (nadrobienie zaległości po starcie), potem co minutę.
+ * Uruchamia zadania w tle w tym procesie: od razu (nadrobienie zaległości po starcie), potem co intervalMs (domyślnie co minutę).
  * Drugie wywołanie w tym samym procesie nic nie robi. Kolejny przebieg nie zaczyna się, dopóki trwa poprzedni.
  */
 export function startBackgroundTasks(

@@ -15,6 +15,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env db/migrate.ts",
     "db:app-login": "tsx --env-file-if-exists=.env db/app-login.ts",
     "db:seed": "tsx --env-file-if-exists=.env db/seed-dev.ts",
+    "db:serwer": "tsx db/setup-server-db.ts",
     "db:types": "kysely-codegen --dialect postgres --camel-case --exclude-pattern schema_migrations --out-file src/lib/db-types.ts",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -8,6 +8,7 @@
 // Skrypt można uruchamiać wielokrotnie: niczego nie dubluje. Działa jako właściciel bazy (DATABASE_URL).
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
+import { setupSchool } from './setup-school.ts';
 
 export const DEV_SCHOOL = {
   name: 'Szkoła Pierwszego Tańca',
@@ -38,42 +39,16 @@ export async function seedDev(databaseUrl: string, ownerEmail: string, clientEma
   await client.connect();
   try {
     await client.query('BEGIN');
-    const org = await client.query<{ id: string }>(
-      `INSERT INTO organizations (name, slug) VALUES ($1, $2)
-       ON CONFLICT (slug) DO UPDATE SET name = excluded.name
-       RETURNING id`,
-      [DEV_SCHOOL.name, DEV_SCHOOL.slug],
-    );
-    const organizationId = org.rows[0]!.id;
-    await client.query('INSERT INTO organization_settings (organization_id) VALUES ($1) ON CONFLICT DO NOTHING', [
-      organizationId,
-    ]);
-    const userId = await upsertUser(client, ownerEmail);
-    await client.query(
-      `INSERT INTO memberships (organization_id, user_id, role) VALUES ($1, $2, 'owner') ON CONFLICT DO NOTHING`,
-      [organizationId, userId],
-    );
-    // Usługa z domyślną długością lekcji (45 minut); cenę ustawimy przy płatnościach.
-    await client.query(
-      `INSERT INTO services (organization_id, name)
-       SELECT $1, 'Lekcja pierwszego tańca'
-       WHERE NOT EXISTS (SELECT 1 FROM services WHERE organization_id = $1)`,
-      [organizationId],
-    );
+    // Szkoła, właściciel, usługa i instruktor: tak samo jak na serwerze (db/setup-school.ts).
+    const { organizationId, userId, instructorId, instructorCreated } = await setupSchool(client, {
+      name: DEV_SCHOOL.name,
+      slug: DEV_SCHOOL.slug,
+      ownerEmail,
+      instructorName: DEV_SCHOOL.instructor,
+    });
 
-    // Instruktor ze stałymi godzinami pracy (tylko gdy szkoła nie ma jeszcze żadnego).
-    let instructorId = (
-      await client.query<{ id: string }>('SELECT id FROM instructors WHERE organization_id = $1 ORDER BY created_at LIMIT 1', [
-        organizationId,
-      ])
-    ).rows[0]?.id;
-    if (!instructorId) {
-      instructorId = (
-        await client.query<{ id: string }>('INSERT INTO instructors (organization_id, name) VALUES ($1, $2) RETURNING id', [
-          organizationId,
-          DEV_SCHOOL.instructor,
-        ])
-      ).rows[0]!.id;
+    // Do pracy lokalnej instruktor dostaje stałe godziny pracy (tylko przy pierwszym uruchomieniu).
+    if (instructorCreated) {
       for (const weekday of DEV_SCHOOL.weekdays) {
         await client.query(
           `INSERT INTO availability_rules (organization_id, instructor_id, weekday, start_time, end_time)
